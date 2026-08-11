@@ -817,7 +817,7 @@ function renderSettingsTab(group){
 
 async function openSettings(){
   await loadRuntimeSettings();
-  const groupOrder = ['account','basic','proxy','check','network','oauth','mail','extract','tg'];
+  const groupOrder = ['account','basic','proxy','check','network','oauth','mail','extract','api','tg'];
   const labels = Object.assign({account:'账号安全'}, settingsGroups||{});
   const tabs = groupOrder.filter(g => g==='account' || Object.keys(settingsSchema).some(k => (settingsSchema[k].group||'basic')===g))
     .map(g=>`<button type="button" class="settings-tab ${g==='proxy'?'active':''}" data-g="${g}" onclick="renderSettingsTab('${g}')">${esc(labels[g]||g)}</button>`).join('');

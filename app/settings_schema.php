@@ -137,6 +137,32 @@ function settings_schema(): array {
             'group' => 'extract', 'label' => '提取链接', 'type' => 'bool', 'default' => '1',
         ],
 
+        // —— 外部 API ——
+        'api_enabled' => [
+            'group' => 'api', 'label' => '启用外部 API', 'type' => 'bool', 'default' => '0',
+            'hint' => '开启后可通过 API Key 调用账号查询/验活/取码接口',
+        ],
+        'api_key' => [
+            'group' => 'api', 'label' => 'API 密钥', 'type' => 'password', 'default' => '',
+            'hint' => '调用外部 API 时需在 Header 中传入: X-API-Key: your_key',
+        ],
+        'api_allowed_ips' => [
+            'group' => 'api', 'label' => 'IP 白名单', 'type' => 'string', 'default' => '',
+            'hint' => '留空不限制；多个用逗号分隔，如 127.0.0.1,192.168.1.0/24',
+        ],
+        'api_rate_limit' => [
+            'group' => 'api', 'label' => '速率限制(次/分钟)', 'type' => 'int', 'default' => '60',
+            'min' => 1, 'max' => 600, 'hint' => '同一 IP 每分钟最大请求数',
+        ],
+        'api_check_batch_max' => [
+            'group' => 'api', 'label' => '批量验活上限', 'type' => 'int', 'default' => '20',
+            'min' => 1, 'max' => 100, 'hint' => '单次 API 验活最大账号数',
+        ],
+        'api_mail_limit_max' => [
+            'group' => 'api', 'label' => '取件上限', 'type' => 'int', 'default' => '30',
+            'min' => 1, 'max' => 200, 'hint' => '单次 API 拉取邮件最大封数',
+        ],
+
         // —— TG ——
         'tg_token' => [
             'group' => 'tg', 'label' => 'TG Bot Token', 'type' => 'string', 'default' => '',
@@ -156,6 +182,7 @@ function settings_groups(): array {
         'oauth'   => 'OAuth',
         'mail'    => '收件',
         'extract' => '验证码提取',
+        'api'     => '外部 API',
         'tg'      => 'Telegram',
     ];
 }

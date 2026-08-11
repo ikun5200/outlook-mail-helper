@@ -16,6 +16,12 @@ if (preg_match('#^/data(/|$)#i', $uri)) {
     return true;
 }
 
+// 外部 API 路由
+if (str_starts_with($uri, '/api/v1')) {
+    require $root . '/api_external.php';
+    return true;
+}
+
 $file = $root . $uri;
 if ($uri !== '/' && is_file($file)) {
     // 让内置服务器直接吐静态文件
