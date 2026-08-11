@@ -85,7 +85,13 @@ input:focus,textarea:focus{border-color:var(--main);box-shadow:0 0 0 3px rgba(37
 .group-badge-hotmail{background:#fef3c7;color:#92400e}
 .group-badge-outlook{background:#dbeafe;color:#1e40af}
 .group-badge-other{background:#f1f5f9;color:#475569}
-.mail-view{position:relative;overflow:auto}
+.mail-view{position:relative;overflow:auto;display:flex;flex-direction:column}
+.mail-raw-toggle{cursor:pointer;font-size:11px;color:var(--muted);text-decoration:underline;margin-top:6px}
+.mail-code-hero{display:inline-flex;align-items:center;gap:6px;background:#eff6ff;border:1px solid #bfdbfe;border-radius:12px;padding:8px 14px}
+.mail-code-hero .val{font-size:22px;font-weight:800;color:#1d4ed8;letter-spacing:2px;font-family:ui-monospace,Consolas,monospace}
+.mail-code-hero .copy-btn{font-size:12px;padding:4px 10px}
+.mail-meta-row{display:flex;flex-wrap:wrap;gap:12px;align-items:center;margin-bottom:6px}
+.mail-meta-row>div{display:flex;align-items:center;gap:4px;font-size:12px;color:var(--muted)}
 .progress{height:8px;background:#e2e8f0;border-radius:999px;overflow:hidden;margin:10px 0}
 .progress>i{display:block;height:100%;width:0;background:linear-gradient(90deg,#2563eb,#22c55e);transition:width .2s}
 .log{background:#0b1220;color:#cbd5e1;border-radius:12px;padding:12px;font-size:12px;max-height:220px;overflow:auto;font-family:ui-monospace,Consolas,monospace;white-space:pre-wrap}
@@ -1300,27 +1306,93 @@ function showMsg(el, idx){
   document.querySelectorAll('.mail-item').forEach(i=>i.classList.remove('active'));
   el.classList.add('active');
   const m = (typeof idx === 'number') ? (mailCache[idx] || {}) : {};
-  // legacy payload string ignored for safety
   const codes = (m.codes||[]).map(c=>`<span class="chip" onclick="copyText(${JSON.stringify(String(c))})">${esc(c)}</span>`).join(' ');
   const links = (m.links||[]).slice(0,5).map(u=>{
     const safe = String(u);
     return `<div style="margin:4px 0"><a class="chip chip-green" href="${esc(safe)}" target="_blank" rel="noopener noreferrer">打开链接</a> <span class="chip" onclick="copyText(${JSON.stringify(safe)})">复制</span><div style="font-size:11px;color:#64748b;word-break:break-all;margin-top:2px">${esc(safe)}</div></div>`;
   }).join('');
-  let body = String(m.body || '')
+  const rawBody = String(m.body || '');
+  const isHtml = /<[a-z][\s\S]*>/i.test(rawBody);
+  const cleanBody = rawBody
     .replace(/<script\b[^<]*(?:(?!<\/script>)<[^<]*)*<\/script>/gi,'')
     .replace(/\son\w+\s*=\s*("[^"]*"|'[^']*'|[^\s>]+)/gi,'')
     .replace(/javascript:/gi,'');
   const latestCode = (m.codes&&m.codes[0]) ? m.codes[0] : '';
+
+  const baseCSS = `<style>
+    :root{color-scheme:light}
+    body{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif;font-size:14px;line-height:1.7;color:#1e293b;padding:20px 24px;margin:0;word-break:break-word}
+    img{max-width:100%!important;height:auto!important}
+    a{color:#2563eb;word-break:break-all}
+    table{max-width:100%!important;width:auto!important;border-collapse:collapse}
+    td,th{padding:4px 8px}
+    pre{white-space:pre-wrap;font-family:inherit;background:#f8fafc;padding:12px;border-radius:8px;font-size:13px}
+    blockquote{border-left:3px solid #e2e8f0;margin:12px 0;padding:4px 16px;color:#64748b}
+    @media (prefers-color-scheme:dark){
+      :root{color-scheme:dark}
+      body{color:#e2e8f0;background:#0f172a}
+      a{color:#60a5fa}
+      pre{background:#1e293b}
+      blockquote{border-color:#334155}
+    }
+  </style>`;
+
+  let displayBody;
+  if(isHtml){
+    displayBody = baseCSS + cleanBody;
+  } else if(rawBody.trim()){
+    displayBody = baseCSS + '<pre style="white-space:pre-wrap;font-family:inherit;font-size:14px;line-height:1.7;margin:0;word-break:break-word">' + esc(rawBody) + '</pre>';
+  } else {
+    displayBody = baseCSS + '<div style="display:flex;align-items:center;justify-content:center;height:100%;color:#94a3b8;font-size:14px">此邮件无正文内容</div>';
+  }
+
+  const codesSection = codes ? `<div style="margin-top:8px"><span style="font-size:12px;color:#94a3b8">全部验证码</span><div style="display:flex;flex-wrap:wrap;gap:4px;margin-top:4px">${codes}</div></div>` : '';
+  const linksSection = links ? `<div style="margin-top:8px"><span style="font-size:12px;color:#94a3b8">提取的链接</span>${links}</div>` : '';
+
   document.getElementById('mailContent').innerHTML = `
-    <div style="padding:14px 16px;border-bottom:1px solid #e8edf5">
-      <div style="font-weight:800;font-size:16px;margin-bottom:6px">${esc(m.subject||'')}</div>
-      <div style="font-size:12px;color:#64748b;margin-bottom:10px">${esc(m.from||'')} · ${esc(m.date||'')}</div>
-      ${latestCode?`<div style="margin-bottom:8px"><button class="btn btn-main" onclick="copyText(${JSON.stringify(String(latestCode))})">复制验证码 ${esc(latestCode)}</button></div>`:''}
-      ${codes?`<div style="margin-bottom:8px"><b>验证码：</b> ${codes}</div>`:''}
-      ${links?`<div style="margin-bottom:8px"><b>链接：</b>${links}</div>`:''}
+    <div style="padding:16px 20px;border-bottom:1px solid #e8edf5;background:#fff">
+      <div style="font-weight:700;font-size:16px;margin-bottom:8px;line-height:1.4">${esc(m.subject||'(无主题)')}</div>
+      <div class="mail-meta-row">
+        <div>📧 ${esc(m.from||'未知发件人')}</div>
+        <div>🕐 ${esc(m.date||'')}</div>
+        <div>📁 ${esc(m.folder||'')}</div>
+      </div>
+      ${latestCode?`
+        <div style="margin:10px 0 6px">
+          <div class="mail-code-hero">
+            <span class="val">${esc(latestCode)}</span>
+            <button class="btn btn-main copy-btn" onclick="copyText(${JSON.stringify(String(latestCode))})">复制</button>
+          </div>
+        </div>`:''}
+      ${codesSection}
+      ${linksSection}
+      ${isHtml?`<div class="mail-raw-toggle" onclick="toggleMailRaw()">切换纯文本 / HTML 视图</div>`:''}
     </div>
-    <iframe id="mailIframe" sandbox="allow-popups allow-popups-to-escape-sandbox" style="width:100%;height:calc(70vh - 120px);border:0"></iframe>`;
-  document.getElementById('mailIframe').srcdoc = body || '<p style="color:#999;padding:16px">无正文</p>';
+    <iframe id="mailIframe" sandbox="allow-popups allow-popups-to-escape-sandbox" style="flex:1;width:100%;border:0;min-height:300px"></iframe>`;
+  document.getElementById('mailIframe').srcdoc = displayBody;
+  window._mailRawBody = rawBody;
+  window._mailIsHtml = isHtml;
+  window._mailBaseCSS = baseCSS;
+}
+
+function toggleMailRaw(){
+  const iframe = document.getElementById('mailIframe');
+  if(!iframe) return;
+  if(window._mailIsRaw){
+    if(window._mailIsHtml){
+      iframe.srcdoc = window._mailBaseCSS + String(String(window._mailRawBody||'')
+        .replace(/<script\b[^<]*(?:(?!<\/script>)<[^<]*)*<\/script>/gi,'')
+        .replace(/\son\w+\s*=\s*("[^"]*"|'[^']*'|[^\s>]+)/gi,'')
+        .replace(/javascript:/gi,''));
+    } else {
+      const t = String(window._mailRawBody||'').trim();
+      iframe.srcdoc = window._mailBaseCSS + '<pre style="white-space:pre-wrap;font-family:inherit;font-size:14px;line-height:1.7;margin:0;word-break:break-word">' + esc(t) + '</pre>';
+    }
+  } else {
+    const raw = String(window._mailRawBody||'');
+    iframe.srcdoc = window._mailBaseCSS + '<pre style="white-space:pre-wrap;font-family:inherit;font-size:14px;line-height:1.7;margin:0;word-break:break-word">' + esc(raw) + '</pre>';
+  }
+  window._mailIsRaw = !window._mailIsRaw;
 }
 
 function copyText(t){
