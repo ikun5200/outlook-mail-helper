@@ -1,8 +1,9 @@
 FROM php:8.3-cli-alpine
 
-RUN apk add --no-cache ca-certificates \
+RUN apk add --no-cache ca-certificates oniguruma-dev \
     && docker-php-ext-install mbstring \
-    && echo "date.timezone = Asia/Shanghai" > /usr/local/etc/php/conf.d/timezone.ini
+    && echo "date.timezone = Asia/Shanghai" > /usr/local/etc/php/conf.d/timezone.ini \
+    && apk del oniguruma-dev
 
 WORKDIR /var/www
 
