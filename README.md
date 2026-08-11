@@ -22,6 +22,27 @@
 
 ## 快速开始
 
+### Docker（推荐）
+
+```bash
+docker run -d \
+  --name outlook-mail-helper \
+  -p 17891:17891 \
+  -v $(pwd)/data:/var/www/app/data \
+  ghcr.io/ikun5200/outlook-mail-helper:latest
+```
+
+或使用 docker-compose：
+
+```bash
+# 克隆仓库（或下载 docker-compose.yml）
+git clone https://github.com/ikun5200/outlook-mail-helper.git
+cd outlook-mail-helper
+docker compose up -d
+```
+
+浏览器打开 `http://127.0.0.1:17891`，默认账号 `admin` / `admin123`（首次登录强制改密）。
+
 ### Windows
 
 1. 下载 Release 中的 `Outlook邮箱助手-Windows版.zip`

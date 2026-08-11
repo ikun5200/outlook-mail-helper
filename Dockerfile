@@ -12,8 +12,8 @@ RUN curl -sSL -o /var/www/cacert.pem https://curl.se/ca/cacert.pem \
     && mkdir -p /var/www/app/data /var/www/app/data/jobs \
     && chown -R www-data:www-data /var/www
 
-EXPOSE 17890
+EXPOSE 17891
 
 USER www-data
 
-CMD ["php", "-S", "0.0.0.0:17890", "-t", "/var/www/app", "/var/www/app/router.php"]
+CMD ["php", "-S", "0.0.0.0:17891", "-t", "/var/www/app", "/var/www/app/router.php"]

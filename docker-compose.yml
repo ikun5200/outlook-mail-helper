@@ -3,7 +3,7 @@ services:
     build: .
     container_name: outlook-mail-helper
     ports:
-      - "17890:17890"
+      - "17891:17891"
     volumes:
       - ./data:/var/www/app/data
     restart: unless-stopped
