@@ -90,62 +90,72 @@ if ($step === 'finish' && isset($_SESSION['device_code'])) {
 <html lang="zh-CN">
 <head>
 <meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>获取 Outlook Token</title>
-<style>
-body{margin:0;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","Microsoft YaHei",sans-serif;background:#f8fafc;color:#0f172a}
-.wrap{max-width:720px;margin:40px auto;padding:0 16px}
-.card{background:#fff;border:1px solid #e2e8f0;border-radius:16px;padding:28px;box-shadow:0 10px 30px rgba(15,23,42,.05)}
-h1{margin:0 0 8px;font-size:22px}
-.sub{color:#64748b;font-size:13px;margin-bottom:18px}
-.code{font-size:34px;font-weight:800;letter-spacing:4px;color:#dc2626;text-align:center;padding:16px;background:#fff7ed;border-radius:12px;margin:12px 0}
-a.btn,button{display:inline-block;background:#2563eb;color:#fff;border:0;border-radius:10px;padding:12px 16px;text-decoration:none;font-weight:700;cursor:pointer}
-input,textarea{width:100%;box-sizing:border-box;padding:12px;border:1px solid #cbd5e1;border-radius:10px;margin:8px 0 12px}
-.err{background:#fef2f2;color:#b91c1c;padding:10px 12px;border-radius:10px;margin-bottom:12px;font-size:13px}
-.ok{background:#ecfdf5;color:#166534;padding:10px 12px;border-radius:10px;margin-bottom:12px}
-.top{display:flex;justify-content:space-between;align-items:center;margin-bottom:12px}
-label{font-size:12px;color:#64748b;font-weight:700}
-</style>
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
+<meta name="theme-color" media="(prefers-color-scheme: light)" content="#FFFFFF">
+<meta name="theme-color" media="(prefers-color-scheme: dark)" content="#0F1218">
+<meta name="color-scheme" content="light dark">
+<title>获取 Outlook Token - Outlook 邮箱助手</title>
+<link rel="icon" href="static/image/favicon/favicon.svg">
+<link rel="stylesheet" href="static/css/base.css?v=<?= htmlspecialchars(APP_VERSION, ENT_QUOTES, 'UTF-8') ?>">
+<script>
+(function(){
+  try{
+    var t = localStorage.getItem('omh-theme');
+    if(t !== 'light' && t !== 'dark') t = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+    document.documentElement.dataset.theme = t;
+  }catch(e){}
+})();
+</script>
 </head>
 <body>
-<div class="wrap">
-  <div class="top">
-    <div>
-      <h1>获取 Outlook Token</h1>
-      <div class="sub">设备码模式 · 无需 Azure 回调 · 生成可直接导入的四段凭证</div>
+<div class="token-page">
+  <div class="token-wrap">
+    <div class="token-head">
+      <div>
+        <h1>获取 Outlook Token</h1>
+        <div class="sub">设备码模式 · 无需 Azure 回调 · 生成可直接导入的四段凭证</div>
+      </div>
+      <a class="btn" href="dashboard.php">返回控制台</a>
     </div>
-    <a class="btn" href="dashboard.php" style="background:#0f172a">返回控制台</a>
-  </div>
 
-  <div class="card">
-    <?php if ($error): ?><div class="err"><?= htmlspecialchars($error, ENT_QUOTES, 'UTF-8') ?></div><?php endif; ?>
+    <div class="token-card">
+      <div class="auth-steps">
+        <div class="auth-step <?= $step === 'start' ? 'active' : '' ?>">1. 获取设备码</div>
+        <div class="auth-step <?= in_array($step, ['wait', 'done'], true) ? 'active' : '' ?>">2. 微软授权</div>
+        <div class="auth-step <?= $step === 'done' ? 'active' : '' ?>">3. 生成凭证</div>
+      </div>
+      <?php if ($error): ?><div class="auth-error" role="alert"><?= htmlspecialchars($error, ENT_QUOTES, 'UTF-8') ?></div><?php endif; ?>
 
-    <?php if ($step === 'done'): ?>
-      <div class="ok">✅ 获取成功，复制下面整行，到控制台「添加 / 批量导入」</div>
-      <textarea rows="5" onclick="this.select()"><?= htmlspecialchars($result_line, ENT_QUOTES, 'UTF-8') ?></textarea>
-      <p><a class="btn" href="get_token.php?reset=1">继续下一个</a></p>
-    <?php elseif ($step === 'wait'): ?>
-      <p><b>第一步</b>：记住验证码</p>
-      <div class="code"><?= htmlspecialchars($user_code ?? '', ENT_QUOTES, 'UTF-8') ?></div>
-      <p><b>第二步</b>：打开微软页面，登录目标邮箱并输入验证码</p>
-      <p><a class="btn" href="<?= htmlspecialchars($verify_uri ?? 'https://microsoft.com/devicelogin', ENT_QUOTES, 'UTF-8') ?>" target="_blank">打开微软授权页</a></p>
-      <form method="POST" style="margin-top:20px;border-top:1px dashed #e2e8f0;padding-top:16px">
-        <input type="hidden" name="step" value="finish">
-        <label>邮箱（仅用于拼装导出格式）</label>
-        <input name="email" placeholder="xxx@outlook.com" required>
-        <label>密码（可填真实密码，仅本地保存）</label>
-        <input name="pass" placeholder="密码可留空占位" value="">
-        <button type="submit">我已完成授权，生成凭证</button>
-      </form>
-      <p style="margin-top:14px"><a href="get_token.php?reset=1" style="color:#94a3b8;font-size:12px">重置重来</a></p>
-    <?php else: ?>
-      <form method="POST">
-        <input type="hidden" name="step" value="start">
-        <label>Client ID（默认 Thunderbird 公共 ID，可换成你自己的）</label>
-        <input name="client_id" value="<?= htmlspecialchars($client_id, ENT_QUOTES, 'UTF-8') ?>">
-        <button type="submit">开始获取设备码</button>
-      </form>
-    <?php endif; ?>
+      <?php if ($step === 'done'): ?>
+        <div class="auth-ok">获取成功，复制下面整行，到控制台「添加 / 批量导入」</div>
+        <textarea rows="5" onclick="this.select()"><?= htmlspecialchars($result_line, ENT_QUOTES, 'UTF-8') ?></textarea>
+        <div style="display:flex;gap:8px;flex-wrap:wrap">
+          <button type="button" class="btn btn-main" onclick="navigator.clipboard&&navigator.clipboard.writeText(document.querySelector('textarea').value)">复制凭证</button>
+          <a class="btn" href="get_token.php?reset=1">继续下一个</a>
+        </div>
+      <?php elseif ($step === 'wait'): ?>
+        <p><b>第一步</b>：记住下面的验证码</p>
+        <div class="code-box"><?= htmlspecialchars($user_code ?? '', ENT_QUOTES, 'UTF-8') ?></div>
+        <p><b>第二步</b>：打开微软授权页，登录目标邮箱并输入验证码</p>
+        <p><a class="btn btn-main" href="<?= htmlspecialchars($verify_uri ?? 'https://microsoft.com/devicelogin', ENT_QUOTES, 'UTF-8') ?>" target="_blank" rel="noopener">打开微软授权页</a></p>
+        <form method="POST" style="margin-top:18px;border-top:1px solid var(--line);padding-top:16px">
+          <input type="hidden" name="step" value="finish">
+          <label for="tkEmail">邮箱（仅用于拼装导出格式）</label>
+          <input id="tkEmail" name="email" type="email" placeholder="xxx@outlook.com" required autocapitalize="none" autocorrect="off">
+          <label for="tkPass">密码（可填真实密码，仅本地保存）</label>
+          <input id="tkPass" name="pass" placeholder="密码可留空占位" value="">
+          <button type="submit" class="btn btn-main">我已完成授权，生成凭证</button>
+        </form>
+        <p style="margin-top:14px"><a href="get_token.php?reset=1">重置重来</a></p>
+      <?php else: ?>
+        <form method="POST">
+          <input type="hidden" name="step" value="start">
+          <label for="tkCid">Client ID（默认 Thunderbird 公共 ID，可换成你自己的）</label>
+          <input id="tkCid" name="client_id" value="<?= htmlspecialchars($client_id, ENT_QUOTES, 'UTF-8') ?>" autocapitalize="none" autocorrect="off">
+          <button type="submit" class="btn btn-main">开始获取设备码</button>
+        </form>
+      <?php endif; ?>
+    </div>
   </div>
 </div>
 </body>

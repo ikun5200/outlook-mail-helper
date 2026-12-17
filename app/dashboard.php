@@ -3,172 +3,96 @@
 <html lang="zh-CN">
 <head>
 <meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
+<meta name="theme-color" media="(prefers-color-scheme: light)" content="#FFFFFF">
+<meta name="theme-color" media="(prefers-color-scheme: dark)" content="#0F1218">
+<meta name="color-scheme" content="light dark">
 <title>Outlook 邮箱助手</title>
 <link rel="icon" href="static/image/favicon/favicon.svg">
-<style>
-:root {
-  --bg:#f4f6fb; --card:#fff; --line:#e8edf5; --text:#0f172a; --muted:#64748b;
-  --main:#2563eb; --main2:#1d4ed8; --ok:#16a34a; --bad:#dc2626; --warn:#d97706;
-}
-*{box-sizing:border-box}
-body{margin:0;background:var(--bg);color:var(--text);font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif}
-nav{position:sticky;top:0;z-index:50;display:flex;justify-content:space-between;align-items:center;gap:12px;padding:12px 20px;background:rgba(255,255,255,.85);backdrop-filter:blur(12px);border-bottom:1px solid var(--line)}
-.brand{font-weight:800;font-size:18px}
-.brand span{color:var(--main)}
-.nav-actions{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
-.search{border:1px solid var(--line);background:#f8fafc;border-radius:10px;padding:8px 12px;width:220px;outline:none}
-.btn{border:1px solid var(--line);background:#fff;border-radius:10px;padding:8px 12px;font-size:13px;cursor:pointer;font-weight:600}
-a.btn{text-decoration:none;color:var(--text);display:inline-flex;align-items:center}
-.version-badge{border:1px solid var(--line);background:#f8fafc;color:var(--muted);border-radius:999px;padding:4px 8px;font-size:11px;font-weight:700;white-space:nowrap}
-.btn:hover{background:#f8fafc}
-.btn-main{background:var(--main);border-color:var(--main);color:#fff}
-.btn-main:hover{background:var(--main2)}
-.btn-ok{background:#ecfdf5;border-color:#bbf7d0;color:#166534}
-.btn-bad{background:#fef2f2;border-color:#fecaca;color:#991b1b}
-.btn:disabled{opacity:.55;cursor:not-allowed}
-.wrap{max-width:1280px;margin:0 auto;padding:20px}
-.stats{display:grid;grid-template-columns:repeat(4,1fr);gap:12px;margin-bottom:18px}
-.stat{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:16px}
-.stat .n{font-size:28px;font-weight:800}
-.stat .l{color:var(--muted);font-size:12px;margin-top:4px}
-.toolbar{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:14px;align-items:center}
-.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:14px}
-.card{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:16px;cursor:pointer;position:relative;transition:.2s}
-.card:hover{transform:translateY(-2px);box-shadow:0 12px 30px rgba(15,23,42,.06)}
-.card.selected{outline:2px solid var(--main);background:#eff6ff}
-.selbox{width:16px;height:16px;accent-color:var(--main);cursor:pointer}
-.bulkbar{display:none;position:sticky;bottom:16px;z-index:30;max-width:1280px;margin:0 auto;padding:12px 16px;background:#0f172a;color:#e2e8f0;border-radius:14px;box-shadow:0 12px 40px rgba(0,0,0,.25);align-items:center;gap:10px;flex-wrap:wrap}
-.bulkbar.show{display:flex}
-
-.card h3{margin:0 0 8px;font-size:15px;word-break:break-all}
-.card p{margin:0;color:var(--muted);font-size:13px;min-height:18px}
-.badge{display:inline-flex;align-items:center;gap:4px;font-size:11px;font-weight:700;border-radius:999px;padding:3px 8px}
-.badge-live{background:#dcfce7;color:#166534}
-.badge-dead{background:#fee2e2;color:#991b1b}
-.badge-unknown{background:#f1f5f9;color:#475569}
-.card-top{display:flex;justify-content:space-between;gap:8px;align-items:flex-start;margin-bottom:8px}
-.card-actions{display:flex;gap:6px}
-.icon-btn{width:30px;height:30px;border-radius:8px;border:1px solid var(--line);background:#f8fafc;cursor:pointer}
-.meta{margin-top:12px;font-size:11px;color:#94a3b8;font-family:ui-monospace,Consolas,monospace}
-.empty{grid-column:1/-1;text-align:center;padding:80px 20px;color:var(--muted)}
-.modal{display:none;position:fixed;inset:0;background:rgba(15,23,42,.35);backdrop-filter:blur(6px);z-index:100;align-items:center;justify-content:center;padding:16px}
-.modal.show{display:flex}
-.modal-box{background:#fff;border-radius:18px;width:min(1100px,96vw);max-height:90vh;overflow:hidden;display:flex;flex-direction:column;box-shadow:0 30px 80px rgba(0,0,0,.2)}
-.modal-sm{width:min(520px,96vw)}
-.modal-lg{width:min(920px,96vw);max-height:92vh}
-.modal-hd{display:flex;justify-content:space-between;align-items:center;padding:16px 18px;border-bottom:1px solid var(--line)}
-.modal-bd{padding:18px;overflow:auto}
-.settings-tabs{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:14px}
-.settings-tab{border:1px solid var(--line);background:#f8fafc;border-radius:999px;padding:6px 12px;font-size:12px;font-weight:700;cursor:pointer}
-.settings-tab.active{background:var(--main);border-color:var(--main);color:#fff}
-.settings-grid{display:grid;grid-template-columns:1fr 1fr;gap:10px 14px}
-.settings-grid .full{grid-column:1/-1}
-.field-hint{font-size:11px;color:#94a3b8;margin:-6px 0 8px}
-.switch-row{display:flex;align-items:center;gap:8px;font-weight:600;font-size:13px;margin-bottom:8px}
-@media (max-width:800px){.settings-grid{grid-template-columns:1fr}}
-.modal-ft{padding:14px 18px;border-top:1px solid var(--line);display:flex;gap:8px;justify-content:flex-end}
-label{display:block;font-size:12px;color:var(--muted);font-weight:700;margin-bottom:6px}
-input,textarea,select{width:100%;border:1px solid #dbe3ef;border-radius:10px;padding:10px 12px;font-size:14px;margin-bottom:12px;outline:none;font-family:inherit}
-input:focus,textarea:focus{border-color:var(--main);box-shadow:0 0 0 3px rgba(37,99,235,.12)}
-.mail-layout{display:grid;grid-template-columns:320px 1fr;min-height:70vh}
-.mail-list{border-right:1px solid var(--line);overflow:auto;background:#fafbff}
-.mail-item{padding:12px 14px;border-bottom:1px solid var(--line);cursor:pointer}
-.mail-item:hover,.mail-item.active{background:#fff}
-.mail-item .s{font-weight:700;font-size:13px;margin-bottom:4px}
-.mail-item .f{font-size:12px;color:var(--muted)}
-.mail-item .codes{margin-top:6px;display:flex;flex-wrap:wrap;gap:4px}
-.chip{background:#eff6ff;color:#1d4ed8;border-radius:999px;padding:2px 8px;font-size:11px;font-weight:700;cursor:pointer}
-.chip-green{background:#ecfdf5;color:#047857}
-.filter-chip{border:1px solid var(--line);background:#f8fafc;border-radius:999px;padding:6px 12px;font-size:12px;font-weight:700;cursor:pointer;color:var(--text)}
-.filter-chip.active{background:var(--main);border-color:var(--main);color:#fff}
-.filter-chip .n{opacity:.75;font-weight:600;margin-left:4px}
-.group-badge{display:inline-block;font-size:10px;font-weight:700;padding:1px 6px;border-radius:999px;margin-left:6px;vertical-align:middle}
-.group-badge-hotmail{background:#fef3c7;color:#92400e}
-.group-badge-outlook{background:#dbeafe;color:#1e40af}
-.group-badge-other{background:#f1f5f9;color:#475569}
-.mail-view{position:relative;overflow:auto;display:flex;flex-direction:column}
-.mail-raw-toggle{cursor:pointer;font-size:11px;color:var(--muted);text-decoration:underline;margin-top:6px}
-.mail-code-hero{display:inline-flex;align-items:center;gap:6px;background:#eff6ff;border:1px solid #bfdbfe;border-radius:12px;padding:8px 14px}
-.mail-code-hero .val{font-size:22px;font-weight:800;color:#1d4ed8;letter-spacing:2px;font-family:ui-monospace,Consolas,monospace}
-.mail-code-hero .copy-btn{font-size:12px;padding:4px 10px}
-.mail-meta-row{display:flex;flex-wrap:wrap;gap:12px;align-items:center;margin-bottom:6px}
-.mail-meta-row>div{display:flex;align-items:center;gap:4px;font-size:12px;color:var(--muted)}
-.progress{height:8px;background:#e2e8f0;border-radius:999px;overflow:hidden;margin:10px 0}
-.progress>i{display:block;height:100%;width:0;background:linear-gradient(90deg,#2563eb,#22c55e);transition:width .2s}
-.log{background:#0b1220;color:#cbd5e1;border-radius:12px;padding:12px;font-size:12px;max-height:220px;overflow:auto;font-family:ui-monospace,Consolas,monospace;white-space:pre-wrap}
-.toast{position:fixed;right:16px;bottom:16px;background:#0f172a;color:#fff;padding:12px 14px;border-radius:12px;z-index:200;display:none;max-width:360px;font-size:13px}
-.pager{display:flex;gap:8px;align-items:center;justify-content:center;margin:16px 0 80px;flex-wrap:wrap}
-.pager .btn.active{background:var(--main);color:#fff;border-color:var(--main)}
-.card{padding:12px 14px}
-.card h3{font-size:13px;margin:0 0 4px}
-.card p{font-size:12px;min-height:14px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.grid{grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:10px}
-
-@media (max-width:800px){
-  .stats{grid-template-columns:repeat(2,1fr)}
-  .mail-layout{grid-template-columns:1fr}
-  .search{width:140px}
-}
-</style>
+<link rel="stylesheet" href="static/css/base.css?v=<?= htmlspecialchars(APP_VERSION, ENT_QUOTES, 'UTF-8') ?>">
+<link rel="stylesheet" href="static/css/app.css?v=<?= htmlspecialchars(APP_VERSION, ENT_QUOTES, 'UTF-8') ?>">
+<script>
+(function(){
+  try{
+    var t = localStorage.getItem('omh-theme');
+    if(t !== 'light' && t !== 'dark'){
+      t = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+    }
+    document.documentElement.dataset.theme = t;
+    window.__omhTheme = t;
+  }catch(e){}
+})();
+</script>
 </head>
 <body>
-<nav>
-  <div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap">
+<nav class="topbar">
+  <div class="topbar-left">
     <div class="brand">Outlook<span>助手</span></div>
     <span class="version-badge" title="当前程序版本">v<?= htmlspecialchars(APP_VERSION, ENT_QUOTES, 'UTF-8') ?></span>
-    <input class="search" id="searchInput" placeholder="搜索邮箱/备注" oninput="doSearch()">
+    <input class="search" id="searchInput" type="search" placeholder="搜索邮箱 / 备注  ( / )" aria-label="搜索邮箱或备注" oninput="doSearch()">
   </div>
   <div class="nav-actions">
     <button class="btn btn-main" onclick="openAdd()">+ 添加</button>
-    <button class="btn" onclick="openImport()">批量导入</button>
-    <button class="btn btn-ok" id="btnCheckAll" onclick="checkAll()">批量验活</button>
-    <button class="btn" id="btnRefreshTokens" onclick="refreshTokens()" title="仅 OAuth 刷新 refresh_token 并写回">刷新令牌</button>
-    <button class="btn" onclick="location.href='api.php?action=export_txt&type=live'" id="btnExportLive">导出Live</button>
-    <button class="btn" onclick="location.href='api.php?action=export_txt&type=dead'" id="btnExportDead">导出Dead</button>
-    <button class="btn" onclick="location.href='api.php?action=export'" id="btnExportJson">导出JSON</button>
-    <button class="btn" onclick="location.href='get_token.php'" title="设备码授权拿 Token">拿Token</button>
-    <a class="btn" href="<?= htmlspecialchars(APP_REPO_URL, ENT_QUOTES, 'UTF-8') ?>" target="_blank" rel="noopener" title="GitHub 开源仓库">GitHub</a>
+    <button class="btn hide-md" onclick="openImport()">导入</button>
+    <button class="btn btn-ok hide-md" id="btnCheckAll" onclick="checkAll()">批量验活</button>
+    <button class="btn hide-md" id="btnRefreshTokens" onclick="refreshTokens()" title="仅 OAuth 刷新 refresh_token 并写回">刷新令牌</button>
+    <div class="nav-more-wrap">
+      <button class="btn" id="btnMore" onclick="toggleMoreMenu(event)" aria-expanded="false">更多</button>
+      <div class="nav-more" id="moreMenu">
+        <button class="btn" onclick="refreshTokens()">刷新令牌</button>
+        <a class="btn" href="api.php?action=export_txt&type=live" id="btnExportLive" onclick="syncExportLinks()">导出 Live</a>
+        <a class="btn" href="api.php?action=export_txt&type=dead" id="btnExportDead">导出 Dead</a>
+        <a class="btn" href="api.php?action=export" id="btnExportJson">导出 JSON</a>
+        <a class="btn" href="get_token.php">拿 Token</a>
+        <hr>
+        <a class="btn" href="<?= htmlspecialchars(APP_REPO_URL, ENT_QUOTES, 'UTF-8') ?>" target="_blank" rel="noopener">GitHub 仓库</a>
+        <button class="btn danger" onclick="location.href='api.php?action=logout'">退出登录</button>
+      </div>
+    </div>
+    <button class="btn icon-only" id="btnTheme" onclick="toggleTheme()" title="切换深浅色主题" aria-label="切换主题">◐</button>
     <button class="btn" onclick="openSettings()">设置</button>
-    <button class="btn btn-bad" onclick="location.href='api.php?action=logout'">退出</button>
   </div>
 </nav>
 
-<div id="jobBar" style="display:none;background:#0f172a;color:#e2e8f0;padding:10px 20px;position:sticky;top:64px;z-index:40">
-  <div style="max-width:1280px;margin:0 auto;display:flex;gap:12px;align-items:center;flex-wrap:wrap">
+<div id="jobBar">
+  <div class="jobbar-inner">
     <strong id="jobBarTitle">验活任务</strong>
-    <span id="jobBarText" style="font-size:13px;opacity:.9"></span>
-    <div class="progress" style="flex:1;min-width:120px;margin:0"><i id="jobBarProg"></i></div>
-    <button class="btn" style="background:#1e293b;color:#fff;border-color:#334155" onclick="openCheckPanel()">查看</button>
-    <button class="btn btn-bad" onclick="abortCheck()">停止</button>
+    <span id="jobBarText" style="font-size:12px;opacity:.9"></span>
+    <div class="progress" style="flex:1;min-width:100px;margin:0"><i id="jobBarProg"></i></div>
+    <button class="btn" onclick="openCheckPanel()">查看</button>
+    <button class="btn" onclick="abortCheck()">停止</button>
   </div>
 </div>
 <div class="wrap">
-  <div class="stats">
-    <div class="stat"><div class="n" id="stTotal">0</div><div class="l">全部账号</div></div>
-    <div class="stat"><div class="n" id="stLive" style="color:var(--ok)">0</div><div class="l">Live 存活</div></div>
-    <div class="stat"><div class="n" id="stDead" style="color:var(--bad)">0</div><div class="l">Dead 失效</div></div>
-    <div class="stat"><div class="n" id="stUnk" style="color:var(--warn)">0</div><div class="l">未检测</div></div>
+  <div class="stats" role="group" aria-label="账号统计">
+    <button type="button" class="stat" data-stat="all" onclick="filterStatus('all')"><div class="n" id="stTotal">0</div><div class="l">全部账号</div></button>
+    <button type="button" class="stat" data-stat="live" onclick="filterStatus('live')"><div class="n ok" id="stLive">0</div><div class="l">Live 存活</div></button>
+    <button type="button" class="stat" data-stat="dead" onclick="filterStatus('dead')"><div class="n bad" id="stDead">0</div><div class="l">Dead 失效</div></button>
+    <button type="button" class="stat" data-stat="unknown" onclick="filterStatus('unknown')"><div class="n warn" id="stUnk">0</div><div class="l">未检测</div></button>
   </div>
 
   <div class="toolbar" id="statusToolbar">
-    <button class="btn filter-chip active" data-status="all" onclick="filterStatus('all')">全部</button>
-    <button class="btn filter-chip" data-status="live" onclick="filterStatus('live')">仅 Live</button>
-    <button class="btn filter-chip" data-status="dead" onclick="filterStatus('dead')">仅 Dead</button>
-    <button class="btn filter-chip" data-status="unknown" onclick="filterStatus('unknown')">仅未检测</button>
+    <button class="btn filter-chip active" data-status="all" onclick="filterStatus('all')">全部<span class="n" id="cAll">0</span></button>
+    <button class="btn filter-chip" data-status="live" onclick="filterStatus('live')">Live<span class="n" id="cLive">0</span></button>
+    <button class="btn filter-chip" data-status="dead" onclick="filterStatus('dead')">Dead<span class="n" id="cDead">0</span></button>
+    <button class="btn filter-chip" data-status="unknown" onclick="filterStatus('unknown')">未检测<span class="n" id="cUnk">0</span></button>
     <button class="btn" onclick="selectAllFiltered(true)">全选当前</button>
     <button class="btn" onclick="selectAllFiltered(false)">取消选择</button>
     <button class="btn" onclick="invertSelection()">反选</button>
-    <button class="btn btn-bad" onclick="deleteDead()">清理 Dead</button>
-    <button class="btn btn-bad" onclick="deleteByScope('live')">删除全部 Live</button>
-    <button class="btn btn-bad" onclick="deleteByScope('all')">删除全部账号</button>
-    <span id="listCount" style="color:var(--muted);font-size:12px;margin-left:auto">点击卡片查看邮件</span>
+    <button class="btn" onclick="clearFilters()">清除筛选</button>
+    <span class="toolbar-spacer"></span>
+    <span class="result-count" id="listCount">点击卡片查看邮件</span>
+    <button class="btn" id="btnDensity" onclick="toggleDensity()" title="切换卡片视图 / 列表视图">列表视图</button>
   </div>
-  <div class="toolbar" id="groupToolbar" style="padding-top:0">
+  <div class="toolbar secondary" id="groupToolbar">
     <button class="btn filter-chip active" data-group="all" onclick="filterGroup('all')">全部域名<span class="n" id="gAll">0</span></button>
     <button class="btn filter-chip" data-group="hotmail" onclick="filterGroup('hotmail')">Hotmail<span class="n" id="gHotmail">0</span></button>
     <button class="btn filter-chip" data-group="outlook" onclick="filterGroup('outlook')">Outlook<span class="n" id="gOutlook">0</span></button>
     <button class="btn filter-chip" data-group="other" onclick="filterGroup('other')">其他<span class="n" id="gOther">0</span></button>
+    <span class="toolbar-spacer"></span>
+    <button class="btn btn-bad" onclick="deleteDead()">清理 Dead</button>
+    <button class="btn btn-bad" onclick="deleteByScope('live')">删除全部 Live</button>
+    <button class="btn btn-bad" onclick="deleteByScope('all')">删除全部账号</button>
   </div>
 
   <div class="bulkbar" id="bulkBar">
@@ -222,13 +146,16 @@ input:focus,textarea:focus{border-color:var(--main);box-shadow:0 0 0 3px rgba(37
 <div class="modal" id="mailModal">
   <div class="modal-box">
     <div class="modal-hd">
-      <div>
-        <strong id="mailTitle">邮件</strong>
-        <div style="margin-top:8px;display:flex;gap:6px;flex-wrap:wrap">
-          <button class="btn" onclick="loadMails('INBOX')">收件箱</button>
-          <button class="btn" onclick="loadMails('Junk')">垃圾箱</button>
-          <button class="btn btn-main" onclick="loadMails('all')">收件箱+垃圾箱</button>
-          <button class="btn" onclick="checkOneCurrent()">重新验活</button>
+      <div style="display:flex;align-items:flex-start;gap:8px;flex-wrap:wrap;min-width:0">
+        <button class="btn mail-back" onclick="mailShowList()">← 返回</button>
+        <div style="min-width:0">
+          <strong id="mailTitle">邮件</strong>
+          <div style="margin-top:8px;display:flex;gap:6px;flex-wrap:wrap">
+            <button class="btn btn-sm" onclick="loadMails('INBOX')">收件箱</button>
+            <button class="btn btn-sm" onclick="loadMails('Junk')">垃圾箱</button>
+            <button class="btn btn-sm btn-main" onclick="loadMails('all')">合并</button>
+            <button class="btn btn-sm" onclick="checkOneCurrent()">重新验活</button>
+          </div>
         </div>
       </div>
       <button class="btn" onclick="closeModals()">关闭</button>
@@ -236,13 +163,36 @@ input:focus,textarea:focus{border-color:var(--main);box-shadow:0 0 0 3px rgba(37
     <div class="mail-layout">
       <div class="mail-list" id="mailList"></div>
       <div class="mail-view" id="mailContent">
-        <div style="height:100%;display:flex;align-items:center;justify-content:center;color:#94a3b8">选择左侧邮件</div>
+        <div class="mail-view-empty">选择左侧邮件</div>
       </div>
     </div>
   </div>
 </div>
 
-<div class="toast" id="toast"></div>
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+<nav class="mobile-nav" aria-label="移动端导航">
+  <button type="button" onclick="mobileShowAccounts()">
+    <svg viewBox="0 0 24 24"><path d="M3 7h18M3 12h18M3 17h18"/></svg>
+    <span>账号</span>
+  </button>
+  <button type="button" onclick="checkAll()">
+    <svg viewBox="0 0 24 24"><path d="M9 11l3 3L22 4"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/></svg>
+    <span>验活</span>
+  </button>
+  <button type="button" onclick="openAdd()">
+    <svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>
+    <span>添加</span>
+  </button>
+  <button type="button" onclick="openSettings()">
+    <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h.01a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v.01a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+    <span>设置</span>
+  </button>
+  <button type="button" onclick="toggleTheme()">
+    <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/></svg>
+    <span>主题</span>
+  </button>
+</nav>
 
 <script>
 let pageAccounts = [];       // 当前页轻量数据
@@ -266,6 +216,94 @@ let runtimeSettings = {};
 let settingsSchema = {};
 let settingsGroups = {};
 let settingsTab = 'proxy';
+
+// ---------- Theme / density / navigation helpers ----------
+function applyTheme(t){
+  const theme = t === 'dark' ? 'dark' : 'light';
+  document.documentElement.dataset.theme = theme;
+  try { localStorage.setItem('omh-theme', theme); } catch(e) {}
+  window.__omhTheme = theme;
+  const btn = document.getElementById('btnTheme');
+  if(btn) btn.title = theme === 'dark' ? '切换到浅色主题' : '切换到深色主题';
+  const meta = document.querySelector('meta[name="theme-color"]');
+  if(meta) meta.setAttribute('content', theme === 'dark' ? '#0F1218' : '#FFFFFF');
+}
+function toggleTheme(){
+  const cur = document.documentElement.dataset.theme === 'dark' ? 'dark' : 'light';
+  applyTheme(cur === 'dark' ? 'light' : 'dark');
+}
+function toggleMoreMenu(e){
+  if(e) e.stopPropagation();
+  const m = document.getElementById('moreMenu');
+  const btn = document.getElementById('btnMore');
+  if(!m) return;
+  const open = !m.classList.contains('show');
+  m.classList.toggle('show', open);
+  if(btn) btn.setAttribute('aria-expanded', open ? 'true' : 'false');
+}
+function closeMoreMenu(){
+  const m = document.getElementById('moreMenu');
+  const btn = document.getElementById('btnMore');
+  if(m) m.classList.remove('show');
+  if(btn) btn.setAttribute('aria-expanded', 'false');
+}
+function applyDensity(mode){
+  const grid = document.getElementById('grid');
+  if(!grid) return;
+  const list = mode === 'list';
+  grid.classList.toggle('list-mode', list);
+  try { localStorage.setItem('omh-density', list ? 'list' : 'cards'); } catch(e) {}
+  const btn = document.getElementById('btnDensity');
+  if(btn) btn.textContent = list ? '卡片视图' : '列表视图';
+}
+function toggleDensity(){
+  const grid = document.getElementById('grid');
+  const list = grid ? grid.classList.contains('list-mode') : false;
+  applyDensity(list ? 'cards' : 'list');
+}
+function clearFilters(){
+  filter = 'all';
+  groupFilter = 'all';
+  const inp = document.getElementById('searchInput');
+  if(inp) inp.value = '';
+  listPage = 1;
+  selectedIds.clear();
+  syncFilterChips();
+  syncExportLinks();
+  renderStats();
+  loadList();
+}
+function mobileShowAccounts(){
+  closeModals();
+  filterStatus('all');
+  window.scrollTo({top:0, behavior:'smooth'});
+}
+function mailShowList(){
+  const layout = document.querySelector('#mailModal .mail-layout');
+  if(layout) layout.classList.remove('detail-open');
+}
+document.addEventListener('click', (e)=>{
+  const wrap = document.querySelector('.nav-more-wrap');
+  if(wrap && !wrap.contains(e.target)) closeMoreMenu();
+});
+document.addEventListener('keydown', (e)=>{
+  if(e.key === 'Escape'){
+    closeMoreMenu();
+    const openModal = document.querySelector('.modal.show');
+    if(openModal && openModal.id !== 'checkModal') closeModals();
+    if(openModal && openModal.id === 'checkModal') hideCheckModal();
+    return;
+  }
+  const tag = (document.activeElement && document.activeElement.tagName || '').toLowerCase();
+  const typing = tag === 'input' || tag === 'textarea' || tag === 'select' || (document.activeElement && document.activeElement.isContentEditable);
+  if(!typing && e.key === '/' && !e.ctrlKey && !e.metaKey && !e.altKey){
+    const inp = document.getElementById('searchInput');
+    if(inp){ e.preventDefault(); inp.focus(); inp.select(); }
+  } else if((e.ctrlKey || e.metaKey) && (e.key === 'k' || e.key === 'K')){
+    const inp = document.getElementById('searchInput');
+    if(inp){ e.preventDefault(); inp.focus(); inp.select(); }
+  }
+});
 
 function listQueryParams(extra={}){
   const kw = document.getElementById('searchInput').value.trim();
@@ -317,9 +355,12 @@ function groupBadge(g){
   return `<span class="group-badge ${cls}">${labels[g]||String(g).toUpperCase()}</span>`;
 }
 
+let listReqSeq = 0;
 async function loadList(opts={}){
-  if(listLoading) return;
+  const seq = ++listReqSeq;
   listLoading = true;
+  const grid = document.getElementById('grid');
+  if(grid) grid.classList.add('is-loading');
   try{
     if(opts.resetPage) listPage = 1;
     const qs = new URLSearchParams(listQueryParams({
@@ -329,6 +370,7 @@ async function loadList(opts={}){
     }));
     const res = await fetch('api.php?' + qs.toString(), {headers:{'X-Requested-With':'XMLHttpRequest'}});
     const raw = await res.text();
+    if(seq !== listReqSeq) return;
     let data;
     try { data = JSON.parse(raw); }
     catch(e){ toast('列表加载失败 HTTP '+res.status); return; }
@@ -344,25 +386,27 @@ async function loadList(opts={}){
     syncFilterChips();
     syncExportLinks();
   } finally {
-    listLoading = false;
+    if(seq === listReqSeq){
+      listLoading = false;
+      if(grid) grid.classList.remove('is-loading');
+    }
   }
 }
 
 function renderStats(){
-  document.getElementById('stTotal').textContent = statsCache.total||0;
-  document.getElementById('stLive').textContent = statsCache.live||0;
-  document.getElementById('stDead').textContent = statsCache.dead||0;
-  document.getElementById('stUnk').textContent = statsCache.unknown||0;
+  const total = statsCache.total||0, live = statsCache.live||0, dead = statsCache.dead||0, unk = statsCache.unknown||0;
+  document.getElementById('stTotal').textContent = total;
+  document.getElementById('stLive').textContent = live;
+  document.getElementById('stDead').textContent = dead;
+  document.getElementById('stUnk').textContent = unk;
+  const setText = (id, v) => { const el = document.getElementById(id); if(el) el.textContent = v; };
+  setText('cAll', total); setText('cLive', live); setText('cDead', dead); setText('cUnk', unk);
+  document.querySelectorAll('.stat[data-stat]').forEach(el=>{
+    el.classList.toggle('active', el.dataset.stat === (filter || 'all'));
+  });
   const g = statsCache.groups || {};
   const gh = g.hotmail||0, go = g.outlook||0, gt = g.other||0;
-  const elAll = document.getElementById('gAll');
-  const elH = document.getElementById('gHotmail');
-  const elO = document.getElementById('gOutlook');
-  const elT = document.getElementById('gOther');
-  if(elAll) elAll.textContent = (statsCache.total||0);
-  if(elH) elH.textContent = gh;
-  if(elO) elO.textContent = go;
-  if(elT) elT.textContent = gt;
+  setText('gAll', total); setText('gHotmail', gh); setText('gOutlook', go); setText('gOther', gt);
 }
 
 function doSearch(){
@@ -389,14 +433,11 @@ function filterGroup(g){
 function renderGrid(data){
   const grid = document.getElementById('grid');
   if(!data.length){
-    grid.innerHTML = `<div class="empty"><div style="font-size:40px;margin-bottom:10px">📥</div>${filteredTotal===0 && !document.getElementById('searchInput').value ? '还没有账号，点击「添加」或「批量导入」' : '当前筛选无结果'}</div>`;
+    const hasSearch = !!(document.getElementById('searchInput') && document.getElementById('searchInput').value.trim());
+    grid.innerHTML = `<div class="empty"><svg viewBox="0 0 24 24"><path d="M3 7.5A2.5 2.5 0 0 1 5.5 5h4l2 2h7A2.5 2.5 0 0 1 21 9.5v7A2.5 2.5 0 0 1 18.5 19h-13A2.5 2.5 0 0 1 3 16.5z"/></svg><div>${filteredTotal===0 && !hasSearch ? '还没有账号，点击「添加」或「批量导入」开始' : '当前筛选无结果'}</div></div>`;
     updateBulkBar();
     return;
   }
-  // 文档片段批量插入，避免万级字符串一次性炸
-  const frag = document.createDocumentFragment();
-  const wrap = document.createElement('div');
-  // 只渲染当前页（<=pageSize）
   let html = '';
   for(let i=0;i<data.length;i++){
     const a = data[i];
@@ -404,17 +445,21 @@ function renderGrid(data){
     const checked = selectedIds.has(sid) ? 'checked' : '';
     const selCls = selectedIds.has(sid) ? ' selected' : '';
     const err = a.last_error ? (' · ' + esc(String(a.last_error).slice(0,30))) : '';
-    html += `<div class="card${selCls}" data-id="${sid}">
+    const flags = [];
+    if(a.has_token === false) flags.push('<span class="card-flag bad">缺 Token</span>');
+    if((a.consecutive_fail||0) > 0) flags.push(`<span class="card-flag">失败 ${a.consecutive_fail}</span>`);
+    html += `<div class="card${selCls}" data-id="${sid}" tabindex="0" role="button" aria-label="${esc(a.email||'')}">
       <div class="card-top">
-        <div style="display:flex;align-items:center;gap:8px">
-          <input class="selbox" type="checkbox" ${checked} data-sel="${sid}" title="选择">
+        <div class="card-top-left">
+          <input class="selbox" type="checkbox" ${checked} data-sel="${sid}" title="选择" aria-label="选择账号">
           ${badge(a.status||'unknown')}
           ${groupBadge(a.mail_group||'other')}
+          ${flags.length?flags.join(''):''}
         </div>
         <div class="card-actions">
-          <button class="icon-btn" data-act="check" data-id="${sid}" title="验活">✓</button>
-          <button class="icon-btn" data-act="edit" data-id="${sid}" title="编辑">✎</button>
-          <button class="icon-btn" data-act="del" data-id="${sid}" data-email="${esc(a.email||'')}" title="删除">🗑</button>
+          <button class="icon-btn" data-act="check" data-id="${sid}" title="验活" aria-label="验活">✓</button>
+          <button class="icon-btn" data-act="edit" data-id="${sid}" title="编辑" aria-label="编辑">✎</button>
+          <button class="icon-btn" data-act="del" data-id="${sid}" data-email="${esc(a.email||'')}" title="删除" aria-label="删除">🗑</button>
         </div>
       </div>
       <h3>${esc(a.email)}</h3>
@@ -455,6 +500,15 @@ document.getElementById('grid').onclick = (e)=>{
     viewMail(id, acc ? acc.email : '');
   }
 };
+document.getElementById('grid').addEventListener('keydown', (e)=>{
+  if(e.key !== 'Enter' && e.key !== ' ') return;
+  const card = e.target.closest && e.target.closest('.card');
+  if(!card || e.target.closest('button,input')) return;
+  e.preventDefault();
+  const id = +card.getAttribute('data-id');
+  const acc = pageAccounts.find(a=>+a.id===id);
+  viewMail(id, acc ? acc.email : '');
+});
 
 function renderPager(){
   const bar = document.getElementById('pagerBar');
@@ -1323,14 +1377,16 @@ async function viewMail(id, email){
   currentMailId = id;
   document.getElementById('mailTitle').textContent = email;
   document.getElementById('mailModal').classList.add('show');
+  const layout = document.querySelector('#mailModal .mail-layout');
+  if(layout) layout.classList.remove('detail-open');
   const folder = runtimeSettings.mail_default_folder || 'all';
   await loadMails(folder);
 }
 
 async function loadMails(folder){
   if(!currentMailId) return;
-  document.getElementById('mailList').innerHTML = '<div style="padding:30px;color:#94a3b8;text-align:center">同步中…</div>';
-  document.getElementById('mailContent').innerHTML = '<div style="height:100%;display:flex;align-items:center;justify-content:center;color:#94a3b8">加载中</div>';
+  document.getElementById('mailList').innerHTML = '<div class="mail-empty-inline">同步中…</div>';
+  document.getElementById('mailContent').innerHTML = '<div class="mail-view-empty">加载中…</div>';
   try{
     const limit = parseInt(runtimeSettings.mail_default_limit||'20',10) || 20;
     const r = await (await fetch(`api.php?action=get_mails&id=${currentMailId}&folder=${folder}&limit=${limit}`,{headers:{'X-Requested-With':'XMLHttpRequest'}})).json();
@@ -1340,7 +1396,7 @@ async function loadMails(folder){
     }
     const messages = r.value || [];
     if(!messages.length){
-      document.getElementById('mailList').innerHTML = '<div style="padding:30px;text-align:center;color:#94a3b8">暂无邮件</div>';
+      document.getElementById('mailList').innerHTML = '<div class="mail-empty-inline">暂无邮件</div>';
       return;
     }
     mailCache = messages;
@@ -1359,12 +1415,14 @@ async function loadMails(folder){
 
 function showMsg(el, idx){
   document.querySelectorAll('.mail-item').forEach(i=>i.classList.remove('active'));
-  el.classList.add('active');
+  if(el) el.classList.add('active');
+  const layout = document.querySelector('#mailModal .mail-layout');
+  if(layout) layout.classList.add('detail-open');
   const m = (typeof idx === 'number') ? (mailCache[idx] || {}) : {};
   const codes = (m.codes||[]).map(c=>`<span class="chip" onclick="copyText(${JSON.stringify(String(c))})">${esc(c)}</span>`).join(' ');
   const links = (m.links||[]).slice(0,5).map(u=>{
     const safe = String(u);
-    return `<div style="margin:4px 0"><a class="chip chip-green" href="${esc(safe)}" target="_blank" rel="noopener noreferrer">打开链接</a> <span class="chip" onclick="copyText(${JSON.stringify(safe)})">复制</span><div style="font-size:11px;color:#64748b;word-break:break-all;margin-top:2px">${esc(safe)}</div></div>`;
+    return `<div class="mail-link-row"><a class="chip chip-green" href="${esc(safe)}" target="_blank" rel="noopener noreferrer">打开链接</a> <span class="chip" onclick="copyText(${JSON.stringify(safe)})">复制</span><div class="mail-link-url">${esc(safe)}</div></div>`;
   }).join('');
   const rawBody = String(m.body || '');
   const isHtml = /<[a-z][\s\S]*>/i.test(rawBody);
@@ -1401,19 +1459,19 @@ function showMsg(el, idx){
     displayBody = baseCSS + '<div style="display:flex;align-items:center;justify-content:center;height:100%;color:#94a3b8;font-size:14px">此邮件无正文内容</div>';
   }
 
-  const codesSection = codes ? `<div style="margin-top:8px"><span style="font-size:12px;color:#94a3b8">全部验证码</span><div style="display:flex;flex-wrap:wrap;gap:4px;margin-top:4px">${codes}</div></div>` : '';
-  const linksSection = links ? `<div style="margin-top:8px"><span style="font-size:12px;color:#94a3b8">提取的链接</span>${links}</div>` : '';
+  const codesSection = codes ? `<div style="margin-top:8px"><span style="font-size:11px;color:var(--muted)">全部验证码</span><div style="display:flex;flex-wrap:wrap;gap:4px;margin-top:4px">${codes}</div></div>` : '';
+  const linksSection = links ? `<div class="mail-links"><span style="font-size:11px;color:var(--muted)">提取的链接</span>${links}</div>` : '';
 
   document.getElementById('mailContent').innerHTML = `
-    <div style="padding:16px 20px;border-bottom:1px solid #e8edf5;background:#fff">
-      <div style="font-weight:700;font-size:16px;margin-bottom:8px;line-height:1.4">${esc(m.subject||'(无主题)')}</div>
+    <div class="mail-header">
+      <div class="mail-subject">${esc(m.subject||'(无主题)')}</div>
       <div class="mail-meta-row">
-        <div>📧 ${esc(m.from||'未知发件人')}</div>
-        <div>🕐 ${esc(m.date||'')}</div>
-        <div>📁 ${esc(m.folder||'')}</div>
+        <div>${esc(m.from||'未知发件人')}</div>
+        <div>${esc(m.date||'')}</div>
+        <div>${esc(m.folder||'')}</div>
       </div>
       ${latestCode?`
-        <div style="margin:10px 0 6px">
+        <div style="margin:8px 0 4px">
           <div class="mail-code-hero">
             <span class="val">${esc(latestCode)}</span>
             <button class="btn btn-main copy-btn" onclick="copyText(${JSON.stringify(String(latestCode))})">复制</button>
@@ -1423,7 +1481,7 @@ function showMsg(el, idx){
       ${linksSection}
       ${isHtml?`<div class="mail-raw-toggle" onclick="toggleMailRaw()">切换纯文本 / HTML 视图</div>`:''}
     </div>
-    <iframe id="mailIframe" sandbox="allow-popups allow-popups-to-escape-sandbox" style="flex:1;width:100%;border:0;min-height:300px"></iframe>`;
+    <iframe id="mailIframe" class="mail-iframe" sandbox="allow-popups allow-popups-to-escape-sandbox"></iframe>`;
   document.getElementById('mailIframe').srcdoc = displayBody;
   window._mailRawBody = rawBody;
   window._mailIsHtml = isHtml;
@@ -1456,6 +1514,8 @@ function copyText(t){
   });
 }
 
+try { applyDensity(localStorage.getItem('omh-density') || 'cards'); } catch(e) { applyDensity('cards'); }
+applyTheme(document.documentElement.dataset.theme || 'light');
 loadRuntimeSettings().then(()=>loadList()).then(()=>resumeActiveJob());
 </script>
 </body>

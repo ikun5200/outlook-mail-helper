@@ -19,7 +19,7 @@ if (PHP_SAPI !== 'cli') {
     header('X-Content-Type-Options: nosniff');
 }
 
-const APP_VERSION = '1.0.5';
+const APP_VERSION = '2.0.0';
 const APP_REPO_URL = 'https://github.com/ikun5200/outlook-mail-helper';
 
 require_once __DIR__ . '/settings_schema.php';

@@ -38,61 +38,59 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 <html lang="zh-CN">
 <head>
     <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
+    <meta name="theme-color" media="(prefers-color-scheme: light)" content="#FFFFFF">
+    <meta name="theme-color" media="(prefers-color-scheme: dark)" content="#0F1218">
+    <meta name="color-scheme" content="light dark">
     <title>登录 - Outlook 邮箱助手</title>
     <link rel="icon" href="static/image/favicon/favicon.svg">
-    <style>
-        * { box-sizing: border-box; }
-        body {
-            margin: 0; min-height: 100vh; display: flex; align-items: center; justify-content: center;
-            background: linear-gradient(145deg, #eef2ff 0%, #f8fafc 40%, #ecfeff 100%);
-            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
-            color: #0f172a;
+    <link rel="stylesheet" href="static/css/base.css?v=<?= htmlspecialchars(APP_VERSION, ENT_QUOTES, 'UTF-8') ?>">
+    <script>
+    (function(){
+      try{
+        var t = localStorage.getItem('omh-theme');
+        if(t !== 'light' && t !== 'dark'){
+          t = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
         }
-        .card {
-            width: 100%; max-width: 380px; background: rgba(255,255,255,.9);
-            border: 1px solid rgba(15,23,42,.06); border-radius: 20px;
-            box-shadow: 0 20px 50px rgba(15,23,42,.08); padding: 36px 32px;
-        }
-        .logo { text-align: center; margin-bottom: 24px; }
-        .logo h1 { margin: 0; font-size: 22px; letter-spacing: -.3px; }
-        .logo p { margin: 8px 0 0; color: #64748b; font-size: 13px; }
-        label { display:block; font-size: 12px; color: #64748b; margin-bottom: 6px; font-weight: 600; }
-        input {
-            width: 100%; padding: 12px 14px; border: 1px solid #e2e8f0; border-radius: 12px;
-            margin-bottom: 14px; font-size: 14px; outline: none; background: #fff;
-        }
-        input:focus { border-color: #2563eb; box-shadow: 0 0 0 4px rgba(37,99,235,.12); }
-        button {
-            width: 100%; padding: 12px; border: 0; border-radius: 12px; background: #2563eb;
-            color: #fff; font-weight: 600; font-size: 14px; cursor: pointer;
-        }
-        button:hover { background: #1d4ed8; }
-        .error {
-            background: #fef2f2; color: #dc2626; border-radius: 10px; padding: 10px 12px;
-            font-size: 13px; margin-bottom: 14px; text-align: center;
-        }
-        .hint {
-            margin-top: 16px; font-size: 12px; color: #94a3b8; text-align: center; line-height: 1.6;
-        }
-        code { background: #f1f5f9; padding: 1px 6px; border-radius: 6px; color: #334155; }
-    </style>
+        document.documentElement.dataset.theme = t;
+      }catch(e){}
+    })();
+    </script>
 </head>
 <body>
-<div class="card">
-    <div class="logo">
-        <h1>Outlook 邮箱助手</h1>
-        <p>验活 · 批量收件 · 验证码提取</p>
+<div class="auth-page">
+    <div class="auth-card">
+        <div class="auth-brand">
+            <div class="brand">Outlook<span>助手</span></div>
+            <span class="version-badge" style="border:1px solid var(--line);background:var(--surface-2);color:var(--muted);border-radius:6px;padding:2px 7px;font-size:11px;font-family:var(--mono)">v<?= htmlspecialchars(APP_VERSION, ENT_QUOTES, 'UTF-8') ?></span>
+        </div>
+        <h1 class="auth-title">欢迎回来</h1>
+        <p class="auth-sub">验活 · 批量收件 · 验证码提取 · 自动化运维</p>
+        <?php if ($error): ?><div class="auth-error" role="alert"><?= htmlspecialchars($error, ENT_QUOTES, 'UTF-8') ?></div><?php endif; ?>
+        <form method="POST">
+            <label for="loginUser">用户名</label>
+            <input id="loginUser" type="text" name="user" placeholder="admin" required autocomplete="username" autocapitalize="none" autocorrect="off">
+            <label for="loginPass">密码</label>
+            <div class="pw-wrap">
+                <input id="loginPass" type="password" name="pass" placeholder="密码" required autocomplete="current-password">
+                <button type="button" class="pw-toggle" onclick="togglePw('loginPass', this)" aria-label="显示或隐藏密码" title="显示/隐藏密码">👁</button>
+            </div>
+            <button type="submit" class="btn btn-main">登录</button>
+        </form>
+        <div class="auth-hint">
+            默认账号 <code>admin</code> / <code>admin123</code>，首次登录强制改密<br>
+            <a href="<?= htmlspecialchars(APP_REPO_URL, ENT_QUOTES, 'UTF-8') ?>" target="_blank" rel="noopener">GitHub 仓库</a>
+        </div>
     </div>
-    <?php if ($error): ?><div class="error"><?= htmlspecialchars($error, ENT_QUOTES, 'UTF-8') ?></div><?php endif; ?>
-    <form method="POST">
-        <label>用户名</label>
-        <input type="text" name="user" placeholder="admin" required autocomplete="username">
-        <label>密码</label>
-        <input type="password" name="pass" placeholder="密码" required autocomplete="current-password">
-        <button type="submit">登录</button>
-    </form>
-    <div class="hint">首次登录默认账号 <code>admin</code> / <code>admin123</code><br>登录后会强制修改密码</div>
 </div>
+<script>
+function togglePw(id, btn){
+  const el = document.getElementById(id);
+  if(!el) return;
+  const show = el.type === 'password';
+  el.type = show ? 'text' : 'password';
+  if(btn) btn.textContent = show ? '🙈' : '👁';
+}
+</script>
 </body>
 </html>
