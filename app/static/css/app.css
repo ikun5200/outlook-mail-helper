@@ -401,7 +401,7 @@
 .mail-item .s { font-weight: 600; font-size: 13px; margin-bottom: 3px; line-height: 1.35; word-break: break-word; }
 .mail-item .f { font-size: 11px; color: var(--muted); line-height: 1.4; word-break: break-word; }
 .mail-item .codes { margin-top: 6px; display: flex; flex-wrap: wrap; gap: 4px; }
-.mail-view { position: relative; overflow-y: auto; display: flex; flex-direction: column; background: var(--surface); min-width: 0; }
+.mail-view { position: relative; overflow: hidden; display: flex; flex-direction: column; background: var(--surface); min-width: 0; }
 .mail-view-empty { height: 100%; display: flex; align-items: center; justify-content: center; color: var(--muted); font-size: 13px; }
 .mail-raw-toggle { cursor: pointer; font-size: 11px; color: var(--accent); text-decoration: none; margin-top: 8px; display: inline-block; }
 .mail-raw-toggle:hover { text-decoration: underline; }
@@ -410,13 +410,13 @@
 .mail-code-hero .copy-btn { font-size: 12px; padding: 4px 8px; }
 .mail-meta-row { display: flex; flex-wrap: wrap; gap: 8px 14px; align-items: center; margin-bottom: 6px; }
 .mail-meta-row > div { display: flex; align-items: center; gap: 4px; font-size: 11.5px; color: var(--muted); word-break: break-word; }
-.mail-header { padding: 14px 18px; border-bottom: 1px solid var(--line); background: var(--surface); }
+.mail-header { flex: 0 0 auto; max-height: 42%; overflow-y: auto; overscroll-behavior: contain; padding: 14px 18px; border-bottom: 1px solid var(--line); background: var(--surface); }
 .mail-header .mail-subject { font-weight: 600; font-size: 15px; line-height: 1.4; margin-bottom: 6px; word-break: break-word; }
 .mail-links { margin-top: 8px; }
 .mail-link-row { margin: 4px 0; display: flex; flex-wrap: wrap; align-items: center; gap: 4px; }
 .mail-link-url { font-size: 11px; color: var(--muted); word-break: break-all; margin-top: 2px; width: 100%; }
 .mail-back { display: none; }
-.mail-iframe { flex: 1; width: 100%; border: 0; min-height: 280px; background: #fff; }
+.mail-iframe { flex: 1 1 0%; width: 100%; border: 0; min-height: 0; background: #fff; }
 .mail-empty-inline { padding: 24px; text-align: center; color: var(--muted); font-size: 12px; }
 
 /* ---------- Check modal ---------- */
