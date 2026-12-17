@@ -798,10 +798,139 @@ if ($action === 'scheduler_run') {
         $res = scheduler_token_refresh_run($db);
     } elseif ($task === 'auto_check') {
         $res = scheduler_auto_check_run($db);
+    } elseif ($task === 'mail_watch') {
+        $res = scheduler_mail_watch_run($db);
     } else {
-        json_out(['ok' => false, 'error' => 'task 必须为 token_refresh 或 auto_check'], 400);
+        json_out(['ok' => false, 'error' => 'task 必须为 token_refresh、auto_check 或 mail_watch'], 400);
     }
     json_out($res, !empty($res['ok']) ? 200 : 409);
+}
+
+// ---------- 邮件自动化（v3.0.0） ----------
+if ($action === 'automation_rules_list') {
+    $rows = $db->query("SELECT * FROM mail_automation_rules ORDER BY priority ASC, id ASC")->fetchAll();
+    json_out(['ok' => true, 'rules' => $rows]);
+}
+
+if ($action === 'automation_rule_save') {
+    $input = $_POST;
+    $raw = file_get_contents('php://input');
+    if ($raw) {
+        $j = json_decode($raw, true);
+        if (is_array($j)) $input = array_merge($input, $j);
+    }
+    $res = automation_save_rule($db, $input);
+    if (empty($res['ok'])) json_out(['ok' => false, 'error' => $res['error'] ?? '保存失败'], 400);
+    json_out(['ok' => true, 'rule' => $res['rule']]);
+}
+
+if ($action === 'automation_rule_delete') {
+    $input = $_POST;
+    $raw = file_get_contents('php://input');
+    if ($raw) {
+        $j = json_decode($raw, true);
+        if (is_array($j)) $input = array_merge($input, $j);
+    }
+    $id = (int)($input['id'] ?? 0);
+    $stmt = $db->prepare("DELETE FROM mail_automation_rules WHERE id=?");
+    $stmt->execute([$id]);
+    json_out(['ok' => true, 'deleted' => $stmt->rowCount()]);
+}
+
+if ($action === 'automation_webhooks_list') {
+    $rows = $db->query("SELECT * FROM webhook_endpoints ORDER BY id ASC")->fetchAll();
+    $out = [];
+    foreach ($rows as $r) {
+        $item = automation_webhook_public($r, true);
+        $item['enabled'] = (bool)$item['enabled'];
+        $out[] = $item;
+    }
+    json_out(['ok' => true, 'webhooks' => $out]);
+}
+
+if ($action === 'automation_webhook_save') {
+    $input = $_POST;
+    $raw = file_get_contents('php://input');
+    if ($raw) {
+        $j = json_decode($raw, true);
+        if (is_array($j)) $input = array_merge($input, $j);
+    }
+    $res = automation_save_webhook($db, $input);
+    if (empty($res['ok'])) json_out(['ok' => false, 'error' => $res['error'] ?? '保存失败'], 400);
+    json_out(['ok' => true, 'webhook' => $res['webhook']]);
+}
+
+if ($action === 'automation_webhook_delete') {
+    $input = $_POST;
+    $raw = file_get_contents('php://input');
+    if ($raw) {
+        $j = json_decode($raw, true);
+        if (is_array($j)) $input = array_merge($input, $j);
+    }
+    $id = (int)($input['id'] ?? 0);
+    $stmt = $db->prepare("DELETE FROM webhook_endpoints WHERE id=?");
+    $stmt->execute([$id]);
+    json_out(['ok' => true, 'deleted' => $stmt->rowCount()]);
+}
+
+if ($action === 'automation_webhook_test') {
+    $input = $_POST;
+    $raw = file_get_contents('php://input');
+    if ($raw) {
+        $j = json_decode($raw, true);
+        if (is_array($j)) $input = array_merge($input, $j);
+    }
+    $res = automation_test_webhook($db, (int)($input['id'] ?? 0));
+    json_out($res, !empty($res['ok']) ? 200 : 400);
+}
+
+if ($action === 'automation_events_list') {
+    $events = automation_list_events($db, [
+        'after_id' => (int)($_GET['after_id'] ?? 0),
+        'account_id' => (int)($_GET['account_id'] ?? 0),
+        'email' => trim((string)($_GET['email'] ?? '')),
+        'include_ignored' => !empty($_GET['include_ignored']),
+        'limit' => (int)($_GET['limit'] ?? 50),
+        'order' => (string)($_GET['order'] ?? 'DESC'),
+    ]);
+    json_out(['ok' => true, 'events' => $events]);
+}
+
+if ($action === 'automation_deliveries_list') {
+    $limit = max(1, min(200, (int)($_GET['limit'] ?? 50)));
+    $endpointId = (int)($_GET['endpoint_id'] ?? 0);
+    if ($endpointId > 0) {
+        $stmt = $db->prepare("SELECT * FROM webhook_deliveries WHERE endpoint_id=? ORDER BY id DESC LIMIT $limit");
+        $stmt->execute([$endpointId]);
+    } else {
+        $stmt = $db->query("SELECT * FROM webhook_deliveries ORDER BY id DESC LIMIT $limit");
+    }
+    $rows = $stmt->fetchAll();
+    $out = [];
+    foreach ($rows as $r) {
+        $out[] = [
+            'id' => (int)$r['id'], 'endpoint_id' => (int)$r['endpoint_id'], 'event_id' => (int)$r['event_id'],
+            'status' => $r['status'], 'attempts' => (int)$r['attempts'], 'http_code' => $r['http_code'] !== null ? (int)$r['http_code'] : null,
+            'last_error' => $r['last_error'], 'created_at' => $r['created_at'], 'updated_at' => $r['updated_at'],
+        ];
+    }
+    json_out(['ok' => true, 'deliveries' => $out]);
+}
+
+if ($action === 'automation_retry_delivery') {
+    $input = $_POST;
+    $raw = file_get_contents('php://input');
+    if ($raw) {
+        $j = json_decode($raw, true);
+        if (is_array($j)) $input = array_merge($input, $j);
+    }
+    $res = automation_retry_delivery($db, (int)($input['id'] ?? 0));
+    json_out($res, !empty($res['ok']) ? 200 : 400);
+}
+
+if ($action === 'automation_watches_list') {
+    $rows = $db->query("SELECT * FROM watch_sessions ORDER BY id DESC LIMIT 30")->fetchAll();
+    json_out(['ok' => true, 'watches' => array_map('automation_watch_public', $rows)]);
 }
 
 // ---------- 运维：按当前规则重算 mail_group ----------

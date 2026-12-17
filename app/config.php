@@ -19,7 +19,7 @@ if (PHP_SAPI !== 'cli') {
     header('X-Content-Type-Options: nosniff');
 }
 
-const APP_VERSION = '2.0.0';
+const APP_VERSION = '3.0.0';
 const APP_REPO_URL = 'https://github.com/ikun5200/outlook-mail-helper';
 
 require_once __DIR__ . '/settings_schema.php';
@@ -27,6 +27,7 @@ require_once __DIR__ . '/account_group.php';
 require_once __DIR__ . '/check_engine.php';
 require_once __DIR__ . '/job_store.php';
 require_once __DIR__ . '/scheduler_lib.php';
+require_once __DIR__ . '/mail_automation.php';
 
 $db_dir  = __DIR__ . DIRECTORY_SEPARATOR . 'data';
 $db_file = $db_dir . DIRECTORY_SEPARATOR . 'mail.db';
@@ -70,6 +71,7 @@ try {
         last_error TEXT,
         consecutive_fail INTEGER NOT NULL DEFAULT 0,
         last_token_refresh_at TEXT,
+        last_mail_watch_at TEXT,
         created_at DATETIME DEFAULT CURRENT_TIMESTAMP
     )");
 
@@ -91,6 +93,83 @@ try {
     if (!in_array('last_token_refresh_at', $colNames, true)) {
         $db->exec("ALTER TABLE accounts ADD COLUMN last_token_refresh_at TEXT");
     }
+    if (!in_array('last_mail_watch_at', $colNames, true)) {
+        $db->exec("ALTER TABLE accounts ADD COLUMN last_mail_watch_at TEXT");
+    }
+
+    // —— 自动化（v3.0.0）：规则 / 事件 / Webhook / 取码会话 ——
+    $db->exec("CREATE TABLE IF NOT EXISTS mail_automation_rules (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        name TEXT NOT NULL,
+        enabled INTEGER NOT NULL DEFAULT 1,
+        match_field TEXT NOT NULL DEFAULT 'any',
+        match_pattern TEXT NOT NULL,
+        action TEXT NOT NULL DEFAULT 'notify',
+        notify_tg INTEGER NOT NULL DEFAULT 0,
+        fire_webhook INTEGER NOT NULL DEFAULT 1,
+        priority INTEGER NOT NULL DEFAULT 100,
+        created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+        updated_at DATETIME DEFAULT CURRENT_TIMESTAMP
+    )");
+    $db->exec("CREATE TABLE IF NOT EXISTS mail_events (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        account_id INTEGER NOT NULL,
+        email TEXT NOT NULL,
+        folder TEXT DEFAULT '',
+        subject TEXT DEFAULT '',
+        from_addr TEXT DEFAULT '',
+        mail_date TEXT DEFAULT '',
+        fingerprint TEXT NOT NULL,
+        codes TEXT DEFAULT '[]',
+        links TEXT DEFAULT '[]',
+        body_preview TEXT DEFAULT '',
+        matched_rule_id INTEGER,
+        action TEXT NOT NULL DEFAULT 'notify',
+        created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+        UNIQUE(account_id, fingerprint)
+    )");
+    $db->exec("CREATE INDEX IF NOT EXISTS idx_mail_events_account ON mail_events(account_id, id)");
+    $db->exec("CREATE INDEX IF NOT EXISTS idx_mail_events_created ON mail_events(created_at)");
+    $db->exec("CREATE TABLE IF NOT EXISTS webhook_endpoints (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        name TEXT NOT NULL,
+        url TEXT NOT NULL,
+        secret TEXT NOT NULL,
+        enabled INTEGER NOT NULL DEFAULT 1,
+        last_status INTEGER,
+        last_error TEXT,
+        last_sent_at TEXT,
+        created_at DATETIME DEFAULT CURRENT_TIMESTAMP
+    )");
+    $db->exec("CREATE TABLE IF NOT EXISTS webhook_deliveries (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        endpoint_id INTEGER NOT NULL,
+        event_id INTEGER NOT NULL DEFAULT 0,
+        event_type TEXT NOT NULL DEFAULT 'mail_event',
+        payload TEXT NOT NULL DEFAULT '',
+        status TEXT NOT NULL DEFAULT 'pending',
+        attempts INTEGER NOT NULL DEFAULT 1,
+        http_code INTEGER,
+        last_error TEXT,
+        created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+        updated_at DATETIME DEFAULT CURRENT_TIMESTAMP
+    )");
+    $db->exec("CREATE INDEX IF NOT EXISTS idx_webhook_deliveries_endpoint ON webhook_deliveries(endpoint_id, id)");
+    $db->exec("CREATE TABLE IF NOT EXISTS watch_sessions (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        account_id INTEGER NOT NULL,
+        email TEXT NOT NULL,
+        keyword TEXT DEFAULT '',
+        since_event_id INTEGER NOT NULL DEFAULT 0,
+        codes TEXT DEFAULT '[]',
+        links TEXT DEFAULT '[]',
+        event_count INTEGER NOT NULL DEFAULT 0,
+        status TEXT NOT NULL DEFAULT 'active',
+        created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+        updated_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+        expires_at TEXT NOT NULL
+    )");
+    $db->exec("CREATE INDEX IF NOT EXISTS idx_watch_sessions_status ON watch_sessions(status, expires_at)");
     $needGroupBackfill = false;
     if (!in_array('mail_group', $colNames, true)) {
         $db->exec("ALTER TABLE accounts ADD COLUMN mail_group TEXT NOT NULL DEFAULT 'other'");

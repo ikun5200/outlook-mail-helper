@@ -1,5 +1,14 @@
 # 更新日志
 
+## v3.0.0
+- 新增邮件自动化中心页面（`automation.php`）：监听状态、规则管理、Webhook 管理、事件流、投递日志与重试
+- 新增数据库表：`mail_automation_rules`、`mail_events`、`webhook_endpoints`、`webhook_deliveries`、`watch_sessions`
+- 新增定时收信监听任务 `mail_watch`（scheduler 容器自动轮询 live 账号新邮件，按账号+指纹去重）
+- 新增规则引擎：按主题/发件人/正文关键词或 `re:` 正则匹配，动作支持通知/忽略、TG 通知、触发 Webhook
+- 新增 Webhook 投递：HMAC-SHA256 签名头 `X-OMH-Signature`、失败自动重试、投递日志与手动重试
+- 新增取码会话 Watch API：创建会话后轮询新事件，命中关键词后自动汇总验证码/链接
+- 外部 API 新增 `/events`、`/rules`、`/webhooks`、`/webhook-deliveries`、`/watch` 系列接口；`/scheduler/run` 支持 `mail_watch`
+
 ## v2.0.0
 - 重构全部页面视觉与响应式布局（Graphite + Cobalt，非液态玻璃风格）
 - 登录 / 改密 / 拿 Token 页面统一设计系统

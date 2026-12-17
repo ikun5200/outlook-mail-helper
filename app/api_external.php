@@ -94,6 +94,24 @@ function api_build_routes(): array {
         'GET /jobs'                             => 'api_jobs_list',
         'GET /jobs/{id}'                        => 'api_jobs_get',
         'POST /jobs/{id}/cancel'                => 'api_jobs_cancel',
+        'GET /events'                           => 'api_events_list',
+        'GET /events/{id}'                      => 'api_event_get',
+        'GET /rules'                            => 'api_rules_list',
+        'POST /rules'                           => 'api_rule_save',
+        'PUT /rules/{id}'                       => 'api_rule_save',
+        'PATCH /rules/{id}'                     => 'api_rule_save',
+        'DELETE /rules/{id}'                    => 'api_rule_delete',
+        'GET /webhooks'                         => 'api_webhooks_list',
+        'POST /webhooks'                        => 'api_webhook_save',
+        'PUT /webhooks/{id}'                    => 'api_webhook_save',
+        'PATCH /webhooks/{id}'                  => 'api_webhook_save',
+        'DELETE /webhooks/{id}'                 => 'api_webhook_delete',
+        'POST /webhooks/{id}/test'              => 'api_webhook_test',
+        'GET /webhook-deliveries'               => 'api_webhook_deliveries',
+        'POST /webhook-deliveries/{id}/retry'   => 'api_webhook_delivery_retry',
+        'POST /watch'                           => 'api_watch_create',
+        'GET /watch/{id}'                       => 'api_watch_get',
+        'POST /watch/{id}/cancel'               => 'api_watch_cancel',
     ];
 }
 
@@ -1117,8 +1135,10 @@ function api_scheduler_run(PDO $db, array $params, array $query): void {
         $res = scheduler_token_refresh_run($db);
     } elseif ($task === 'auto_check') {
         $res = scheduler_auto_check_run($db);
+    } elseif ($task === 'mail_watch') {
+        $res = scheduler_mail_watch_run($db);
     } else {
-        api_response(400, 'task 必须为 token_refresh 或 auto_check');
+        api_response(400, 'task 必须为 token_refresh、auto_check 或 mail_watch');
     }
     if (empty($res['ok'])) api_response(409, (string)($res['error'] ?? '执行失败'), $res);
     api_ok($res);
@@ -1197,4 +1217,128 @@ function api_jobs_cancel(PDO $db, array $params, array $query): void {
     $res = job_request_cancel($id);
     if (empty($res['ok'])) api_response(400, (string)($res['error'] ?? '取消失败'));
     api_ok($res['job'] ?? null);
+}
+
+// ==================== 邮件自动化（v3.0.0） ====================
+function api_events_list(PDO $db, array $params, array $query): void {
+    $events = automation_list_events($db, [
+        'after_id' => (int)($query['after_id'] ?? 0),
+        'account_id' => (int)($query['account_id'] ?? 0),
+        'email' => trim((string)($query['email'] ?? '')),
+        'include_ignored' => api_bool_val($query['include_ignored'] ?? null, false),
+        'limit' => (int)($query['limit'] ?? 50),
+        'order' => (string)($query['order'] ?? ''),
+    ]);
+    $lastId = (int)($query['after_id'] ?? 0);
+    foreach ($events as $ev) {
+        if ((int)$ev['id'] > $lastId) $lastId = (int)$ev['id'];
+    }
+    api_ok(['events' => $events, 'count' => count($events), 'last_id' => $lastId]);
+}
+
+function api_event_get(PDO $db, array $params, array $query): void {
+    $id = (int)($params['id'] ?? 0);
+    $stmt = $db->prepare("SELECT * FROM mail_events WHERE id=?");
+    $stmt->execute([$id]);
+    $row = $stmt->fetch();
+    if (!$row) api_response(404, '事件不存在');
+    api_ok(automation_event_public($row));
+}
+
+function api_rules_list(PDO $db, array $params, array $query): void {
+    $rows = $db->query("SELECT * FROM mail_automation_rules ORDER BY priority ASC, id ASC")->fetchAll();
+    api_ok(['rules' => $rows]);
+}
+
+function api_rule_save(PDO $db, array $params, array $query): void {
+    $input = array_merge($query, api_json_input());
+    if (!empty($params['id'])) $input['id'] = (int)$params['id'];
+    $res = automation_save_rule($db, $input);
+    if (empty($res['ok'])) api_response(400, (string)($res['error'] ?? '保存失败'));
+    api_ok($res['rule']);
+}
+
+function api_rule_delete(PDO $db, array $params, array $query): void {
+    $id = (int)($params['id'] ?? 0);
+    $stmt = $db->prepare("DELETE FROM mail_automation_rules WHERE id=?");
+    $stmt->execute([$id]);
+    if ($stmt->rowCount() === 0) api_response(404, '规则不存在');
+    api_ok(['deleted' => 1, 'id' => $id]);
+}
+
+function api_webhooks_list(PDO $db, array $params, array $query): void {
+    $rows = $db->query("SELECT * FROM webhook_endpoints ORDER BY id ASC")->fetchAll();
+    api_ok(['webhooks' => array_map(function ($r) { return automation_webhook_public($r, true); }, $rows)]);
+}
+
+function api_webhook_save(PDO $db, array $params, array $query): void {
+    $input = array_merge($query, api_json_input());
+    if (!empty($params['id'])) $input['id'] = (int)$params['id'];
+    $res = automation_save_webhook($db, $input);
+    if (empty($res['ok'])) api_response(400, (string)($res['error'] ?? '保存失败'));
+    api_ok($res['webhook']);
+}
+
+function api_webhook_delete(PDO $db, array $params, array $query): void {
+    $id = (int)($params['id'] ?? 0);
+    $stmt = $db->prepare("DELETE FROM webhook_endpoints WHERE id=?");
+    $stmt->execute([$id]);
+    if ($stmt->rowCount() === 0) api_response(404, 'Webhook 不存在');
+    api_ok(['deleted' => 1, 'id' => $id]);
+}
+
+function api_webhook_test(PDO $db, array $params, array $query): void {
+    $id = (int)($params['id'] ?? 0);
+    $res = automation_test_webhook($db, $id);
+    if (empty($res['ok'])) api_response(400, (string)($res['error'] ?? '测试失败'), $res);
+    api_ok($res);
+}
+
+function api_webhook_deliveries(PDO $db, array $params, array $query): void {
+    $limit = max(1, min(200, (int)($query['limit'] ?? 50)));
+    $endpointId = (int)($query['endpoint_id'] ?? 0);
+    if ($endpointId > 0) {
+        $stmt = $db->prepare("SELECT * FROM webhook_deliveries WHERE endpoint_id=? ORDER BY id DESC LIMIT $limit");
+        $stmt->execute([$endpointId]);
+    } else {
+        $stmt = $db->query("SELECT * FROM webhook_deliveries ORDER BY id DESC LIMIT $limit");
+    }
+    $out = [];
+    foreach ($stmt->fetchAll() as $r) {
+        $out[] = [
+            'id' => (int)$r['id'], 'endpoint_id' => (int)$r['endpoint_id'], 'event_id' => (int)$r['event_id'],
+            'event_type' => $r['event_type'], 'status' => $r['status'], 'attempts' => (int)$r['attempts'],
+            'http_code' => $r['http_code'] !== null ? (int)$r['http_code'] : null,
+            'last_error' => $r['last_error'], 'created_at' => $r['created_at'], 'updated_at' => $r['updated_at'],
+        ];
+    }
+    api_ok(['deliveries' => $out]);
+}
+
+function api_webhook_delivery_retry(PDO $db, array $params, array $query): void {
+    $id = (int)($params['id'] ?? 0);
+    $res = automation_retry_delivery($db, $id);
+    if (empty($res['ok'])) api_response(400, (string)($res['error'] ?? '重试失败'), $res);
+    api_ok($res);
+}
+
+function api_watch_create(PDO $db, array $params, array $query): void {
+    $input = array_merge($query, api_json_input());
+    $res = automation_create_watch($db, $input);
+    if (empty($res['ok'])) api_response(400, (string)($res['error'] ?? '创建失败'));
+    api_ok($res['watch']);
+}
+
+function api_watch_get(PDO $db, array $params, array $query): void {
+    $id = (int)($params['id'] ?? 0);
+    $res = automation_get_watch($db, $id);
+    if (empty($res['ok'])) api_response(404, (string)($res['error'] ?? '取码会话不存在'));
+    api_ok($res['watch']);
+}
+
+function api_watch_cancel(PDO $db, array $params, array $query): void {
+    $id = (int)($params['id'] ?? 0);
+    $res = automation_cancel_watch($db, $id);
+    if (empty($res['ok'])) api_response(404, (string)($res['error'] ?? '取码会话不存在'));
+    api_ok($res['watch']);
 }

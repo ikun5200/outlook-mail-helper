@@ -211,6 +211,44 @@ function settings_schema(): array {
             'hint' => '需先在 Telegram 中配置 Bot Token 和 Chat ID',
         ],
 
+        // —— 邮件自动化 ——
+        'mail_watch_enabled' => [
+            'group' => 'automation', 'label' => '启用定时收信监听', 'type' => 'bool', 'default' => '0',
+            'hint' => '定时扫描 live 账号的新邮件并生成事件 / 触发规则与 Webhook',
+        ],
+        'mail_watch_interval_minutes' => [
+            'group' => 'automation', 'label' => '收信监听间隔(分钟)', 'type' => 'int', 'default' => '5',
+            'min' => 1, 'max' => 1440,
+        ],
+        'mail_watch_batch' => [
+            'group' => 'automation', 'label' => '每次扫描账号数', 'type' => 'int', 'default' => '10',
+            'min' => 1, 'max' => 200, 'hint' => '按最久未扫描顺序轮转 live 账号',
+        ],
+        'mail_watch_limit' => [
+            'group' => 'automation', 'label' => '每账号拉取邮件数', 'type' => 'int', 'default' => '10',
+            'min' => 1, 'max' => 50,
+        ],
+        'mail_watch_folder' => [
+            'group' => 'automation', 'label' => '监听文件夹', 'type' => 'select', 'default' => 'all',
+            'options' => ['all' => '收件箱 + 垃圾箱', 'INBOX' => '仅收件箱', 'Junk' => '仅垃圾箱'],
+        ],
+        'mail_watch_default_tg' => [
+            'group' => 'automation', 'label' => '未命中规则时默认 TG 通知', 'type' => 'bool', 'default' => '0',
+            'hint' => '命中“通知”规则时以规则设置为准',
+        ],
+        'mail_watch_default_webhook' => [
+            'group' => 'automation', 'label' => '未命中规则时默认触发 Webhook', 'type' => 'bool', 'default' => '1',
+            'hint' => '存在启用的 Webhook 端点时生效',
+        ],
+        'webhook_max_attempts' => [
+            'group' => 'automation', 'label' => 'Webhook 最大尝试次数', 'type' => 'int', 'default' => '3',
+            'min' => 1, 'max' => 10,
+        ],
+        'webhook_timeout' => [
+            'group' => 'automation', 'label' => 'Webhook 超时(秒)', 'type' => 'int', 'default' => '10',
+            'min' => 3, 'max' => 60,
+        ],
+
         // —— TG ——
         'tg_token' => [
             'group' => 'tg', 'label' => 'TG Bot Token', 'type' => 'string', 'default' => '',
@@ -232,6 +270,7 @@ function settings_groups(): array {
         'extract' => '验证码提取',
         'api'     => '外部 API',
         'scheduler' => '定时任务',
+        'automation' => '邮件自动化',
         'tg'      => 'Telegram',
     ];
 }

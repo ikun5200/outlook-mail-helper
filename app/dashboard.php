@@ -44,6 +44,7 @@
         <a class="btn" href="api.php?action=export_txt&type=dead" id="btnExportDead">导出 Dead</a>
         <a class="btn" href="api.php?action=export" id="btnExportJson">导出 JSON</a>
         <a class="btn" href="get_token.php">拿 Token</a>
+        <a class="btn" href="automation.php">自动化</a>
         <hr>
         <a class="btn" href="<?= htmlspecialchars(APP_REPO_URL, ENT_QUOTES, 'UTF-8') ?>" target="_blank" rel="noopener">GitHub 仓库</a>
         <button class="btn danger" onclick="location.href='api.php?action=logout'">退出登录</button>
@@ -932,7 +933,7 @@ async function runSchedulerTask(task, btn){
 
 async function openSettings(){
   await loadRuntimeSettings();
-  const groupOrder = ['account','basic','proxy','check','network','oauth','mail','extract','api','scheduler','tg'];
+  const groupOrder = ['account','basic','proxy','check','network','oauth','mail','extract','api','scheduler','automation','tg'];
   const labels = Object.assign({account:'账号安全'}, settingsGroups||{});
   const tabs = groupOrder.filter(g => g==='account' || Object.keys(settingsSchema).some(k => (settingsSchema[k].group||'basic')===g))
     .map(g=>`<button type="button" class="settings-tab ${g==='proxy'?'active':''}" data-g="${g}" onclick="renderSettingsTab('${g}')">${esc(labels[g]||g)}</button>`).join('');

@@ -586,6 +586,54 @@ POST /api/v1/scheduler/run
 
 ---
 
+### 12. 邮件自动化（v3.0.0）
+
+规则、事件、Webhook 与取码会话接口：
+
+| 接口 | 说明 |
+|------|------|
+| `GET /api/v1/events?after_id=&limit=&account_id=&email=&include_ignored=1` | 按 ID 游标拉取邮件事件（默认按 ID 倒序，`after_id` 时正序） |
+| `GET /api/v1/events/{id}` | 单条事件详情 |
+| `GET /api/v1/rules` | 规则列表 |
+| `POST /api/v1/rules` | 新建规则：`name`、`match_field`(any/subject/from/body)、`match_pattern`（关键词或 `re:/正则/i`）、`action`(notify/ignore)、`notify_tg`、`fire_webhook`、`priority`、`enabled` |
+| `PUT/PATCH /api/v1/rules/{id}` | 更新规则（支持只传需要修改的字段） |
+| `DELETE /api/v1/rules/{id}` | 删除规则 |
+| `GET /api/v1/webhooks` | Webhook 端点列表（含 secret） |
+| `POST /api/v1/webhooks` | 新建端点：`name`、`url`、`secret`（可留空自动生成）、`enabled` |
+| `PUT/PATCH /api/v1/webhooks/{id}` | 更新端点 |
+| `DELETE /api/v1/webhooks/{id}` | 删除端点 |
+| `POST /api/v1/webhooks/{id}/test` | 发送测试事件 |
+| `GET /api/v1/webhook-deliveries?endpoint_id=&limit=` | 投递日志 |
+| `POST /api/v1/webhook-deliveries/{id}/retry` | 重试投递 |
+| `POST /api/v1/watch` | 创建取码会话：`account_id` 或 `email`，可选 `keyword`、`timeout_seconds`（默认 300） |
+| `GET /api/v1/watch/{id}` | 轮询取码会话；匹配到新事件后状态变为 `found` 并返回 `codes`/`links` |
+| `POST /api/v1/watch/{id}/cancel` | 取消取码会话 |
+
+Webhook 以 JSON POST 发送，头部包含：
+
+- `X-OMH-Signature: sha256=<hex(HMAC_SHA256(secret, raw_body))>`
+- `X-OMH-Event-Id: <event id>`
+
+事件 Payload 字段：`event_type`、`id`、`account_id`、`email`、`folder`、`subject`、`from`、`date`、`codes`、`links`、`body_preview`、`created_at`。
+
+定时收信监听相关设置（后台「设置 → 邮件自动化」）：
+
+| 设置项 | 默认值 | 说明 |
+|--------|--------|------|
+| mail_watch_enabled | 0（关） | 启用定时收信监听 |
+| mail_watch_interval_minutes | 5 | 扫描间隔（分钟） |
+| mail_watch_batch | 10 | 每次扫描账号数（live 账号轮转） |
+| mail_watch_limit | 10 | 每账号拉取封数 |
+| mail_watch_folder | all | 监听文件夹：all / INBOX / Junk |
+| mail_watch_default_tg | 0 | 未命中规则时默认 TG 通知 |
+| mail_watch_default_webhook | 1 | 未命中规则时默认触发 Webhook |
+| webhook_max_attempts | 3 | 投递失败最大尝试次数 |
+| webhook_timeout | 10 | 投递超时（秒） |
+
+`POST /api/v1/scheduler/run` 的 `task` 现支持 `token_refresh` / `auto_check` / `mail_watch`；`GET /api/v1/scheduler/status` 增加 `mail_watch` 状态。
+
+---
+
 ## 使用示例
 
 ### curl

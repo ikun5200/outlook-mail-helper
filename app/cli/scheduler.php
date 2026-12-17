@@ -35,6 +35,10 @@ while (true) {
                 $res = scheduler_auto_check_run($db);
                 echo '[scheduler] auto_check: ' . ($res['summary'] ?? json_encode($res, JSON_UNESCAPED_UNICODE)) . "\n";
             }
+            if (scheduler_mail_watch_due($db)) {
+                $res = scheduler_mail_watch_run($db);
+                echo '[scheduler] mail_watch: ' . ($res['summary'] ?? json_encode($res, JSON_UNESCAPED_UNICODE)) . "\n";
+            }
         }
     } catch (Throwable $e) {
         echo '[scheduler] error: ' . $e->getMessage() . "\n";

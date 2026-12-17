@@ -54,6 +54,10 @@ function scheduler_auto_check_due(PDO $db): bool {
     return scheduler_task_due($db, 'auto_check_enabled', 'auto_check_interval_minutes', 'auto_check_last_run', 1440);
 }
 
+function scheduler_mail_watch_due(PDO $db): bool {
+    return scheduler_task_due($db, 'mail_watch_enabled', 'mail_watch_interval_minutes', 'mail_watch_last_run', 5);
+}
+
 /**
  * 发送 TG 文本消息（复用现有 tg_token / tg_chatid 设置）
  */
@@ -265,16 +269,121 @@ function scheduler_auto_check_run(PDO $db, array $opts = []): array {
 }
 
 /**
+ * 定时收信监听（v3.0.0）：扫描 live 账号的新邮件 → 规则匹配 → 事件 / Webhook / TG
+ */
+function scheduler_mail_watch_run(PDO $db, array $opts = []): array {
+    if (job_find_active() !== null) {
+        return ['ok' => false, 'error' => '已有后台任务在运行'];
+    }
+    $lock = scheduler_acquire_lock();
+    if (!$lock) {
+        return ['ok' => false, 'error' => '已有定时任务在运行'];
+    }
+
+    try {
+        $batch = max(1, min(200, (int)($opts['batch'] ?? setting_int('mail_watch_batch', 10))));
+        $limit = max(1, min(50, (int)($opts['limit'] ?? setting_int('mail_watch_limit', 10))));
+        $folderSetting = (string)setting_get_fresh('mail_watch_folder', 'all');
+        $folders = $folderSetting === 'all' ? ['INBOX', 'Junk'] : [$folderSetting === 'Junk' ? 'Junk' : 'INBOX'];
+
+        $sql = "SELECT * FROM accounts
+                WHERE status='live' AND IFNULL(client_id,'') <> '' AND IFNULL(refresh_token,'') <> ''
+                ORDER BY CASE WHEN last_mail_watch_at IS NULL OR last_mail_watch_at='' THEN 0 ELSE 1 END,
+                         last_mail_watch_at ASC, id ASC
+                LIMIT $batch";
+        $accounts = $db->query($sql)->fetchAll();
+
+        $checked = 0;
+        $events = 0;
+        $ignored = 0;
+        $errorCount = 0;
+        $whOk = 0;
+        $whFail = 0;
+        $tgOk = 0;
+        $tgFail = 0;
+        $errors = [];
+        $now = date('Y-m-d H:i:s');
+
+        foreach ($accounts as $acc) {
+            $checked++;
+            $id = (int)$acc['id'];
+            $email = (string)$acc['email'];
+            $tok = refresh_access_token((string)$acc['client_id'], (string)$acc['refresh_token']);
+            if (empty($tok['ok'])) {
+                $errorCount++;
+                if (count($errors) < 10) $errors[] = $email . ': ' . ($tok['error'] ?? 'token 刷新失败');
+                $db->prepare("UPDATE accounts SET last_mail_watch_at=? WHERE id=?")->execute([$now, $id]);
+                continue;
+            }
+            if (!empty($tok['refresh_token']) && $tok['refresh_token'] !== $acc['refresh_token']) {
+                $db->prepare("UPDATE accounts SET refresh_token=?, last_token_refresh_at=? WHERE id=?")
+                    ->execute([$tok['refresh_token'], $now, $id]);
+            }
+            foreach ($folders as $folder) {
+                $res = fetch_recent_mails($email, $tok['access_token'], $limit, $folder);
+                if (empty($res['ok'])) {
+                    $errorCount++;
+                    if (count($errors) < 10) $errors[] = $email . ': ' . ($res['error'] ?? '收信失败');
+                    continue;
+                }
+                foreach (($res['messages'] ?? []) as $msg) {
+                    $p = automation_process_message($db, $acc, $msg, $folder);
+                    if (empty($p['created'])) continue;
+                    if (($p['action'] ?? '') === 'ignored') {
+                        $ignored++;
+                        continue;
+                    }
+                    $events++;
+                    if (!empty($p['webhook'])) {
+                        $whOk += (int)($p['webhook']['success'] ?? 0);
+                        $whFail += (int)($p['webhook']['failed'] ?? 0);
+                    }
+                    if (!empty($p['tg'])) {
+                        if (!empty($p['tg']['ok'])) $tgOk++;
+                        else $tgFail++;
+                    }
+                }
+            }
+            $db->prepare("UPDATE accounts SET last_mail_watch_at=? WHERE id=?")->execute([$now, $id]);
+        }
+
+        $summary = date('Y-m-d H:i:s') . " 收信监听 {$checked} 个账号：新事件 {$events}，忽略 {$ignored}，Webhook 成功 {$whOk}/失败 {$whFail}，TG 成功 {$tgOk}/失败 {$tgFail}，失败/异常 {$errorCount}";
+        if ($errors) $summary .= '；示例错误：' . implode(' | ', array_slice($errors, 0, 3));
+        scheduler_internal_setting_set($db, 'mail_watch_last_run', (string)scheduler_now_ms());
+        scheduler_internal_setting_set($db, 'mail_watch_last_result', $summary);
+
+        return [
+            'ok' => true,
+            'summary' => $summary,
+            'checked' => $checked,
+            'events' => $events,
+            'ignored' => $ignored,
+            'webhook_success' => $whOk,
+            'webhook_failed' => $whFail,
+            'tg_success' => $tgOk,
+            'tg_failed' => $tgFail,
+            'errors_count' => $errorCount,
+            'errors' => $errors,
+        ];
+    } finally {
+        scheduler_release_lock($lock);
+    }
+}
+
+/**
  * 调度器运行状态快照
  */
 function scheduler_get_status(PDO $db): array {
     $now = scheduler_now_ms();
     $tokInterval = max(1, setting_int('token_refresh_interval_minutes', 360));
     $autoInterval = max(1, setting_int('auto_check_interval_minutes', 1440));
+    $watchInterval = max(1, setting_int('mail_watch_interval_minutes', 5));
     $tokLast = (int)setting_get_fresh('token_refresh_last_run', '0');
     $autoLast = (int)setting_get_fresh('auto_check_last_run', '0');
+    $watchLast = (int)setting_get_fresh('mail_watch_last_run', '0');
     $tokEnabled = setting_bool('token_refresh_enabled');
     $autoEnabled = setting_bool('auto_check_enabled');
+    $watchEnabled = setting_bool('mail_watch_enabled');
 
     return [
         'server_time' => date('Y-m-d H:i:s'),
@@ -306,6 +415,21 @@ function scheduler_get_status(PDO $db): array {
                 ? date('Y-m-d H:i:s', intdiv($autoLast, 1000) + $autoInterval * 60)
                 : null,
             'last_result' => (string)setting_get_fresh('auto_check_last_result', ''),
+        ],
+        'mail_watch' => [
+            'enabled' => $watchEnabled,
+            'interval_minutes' => $watchInterval,
+            'batch' => setting_int('mail_watch_batch', 10),
+            'limit' => setting_int('mail_watch_limit', 10),
+            'folder' => (string)setting_get_fresh('mail_watch_folder', 'all'),
+            'default_tg' => setting_bool('mail_watch_default_tg'),
+            'default_webhook' => setting_bool('mail_watch_default_webhook'),
+            'last_run_ms' => $watchLast,
+            'last_run_at' => $watchLast > 0 ? date('Y-m-d H:i:s', intdiv($watchLast, 1000)) : null,
+            'next_run_at' => ($watchEnabled && $watchLast > 0)
+                ? date('Y-m-d H:i:s', intdiv($watchLast, 1000) + $watchInterval * 60)
+                : null,
+            'last_result' => (string)setting_get_fresh('mail_watch_last_result', ''),
         ],
     ];
 }
