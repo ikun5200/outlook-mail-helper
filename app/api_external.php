@@ -124,6 +124,11 @@ function api_build_routes(): array {
         'POST /watch'                           => 'api_watch_create',
         'GET /watch/{id}'                       => 'api_watch_get',
         'POST /watch/{id}/cancel'               => 'api_watch_cancel',
+        'GET /health/summary'                  => 'api_health_summary',
+        'GET /health/errors'                   => 'api_health_errors',
+        'GET /health/events'                   => 'api_health_events',
+        'GET /stats/trends'                     => 'api_stats_trends',
+        'POST /health/snapshot'                 => 'api_health_snapshot',
     ];
 }
 
@@ -677,7 +682,7 @@ function api_accounts_check(PDO $db, array $params, array $query): void {
     $ordered = [];
     foreach ($ids as $id) if (isset($byId[$id])) $ordered[] = $byId[$id];
 
-    $opts = [];
+    $opts = ['source' => 'api'];
     if (array_key_exists('imap_probe', $input)) $opts['force_imap'] = api_bool_val($input['imap_probe']);
     if (array_key_exists('update_token', $input)) $opts['force_update_token'] = api_bool_val($input['update_token']);
     $rawResults = check_accounts_parallel($db, $ordered, $opts);
@@ -757,6 +762,7 @@ function api_accounts_refresh_tokens(PDO $db, array $params, array $query): void
         if (!$tok['ok']) {
             $fail++;
             $db->prepare("UPDATE accounts SET last_token_refresh_at=? WHERE id=?")->execute([$now, $id]);
+            health_record_event($db, $id, (string)$acc['email'], 'refresh', 'dead', (string)($tok['error'] ?? 'token 刷新失败'), 'api');
             $results[] = ['id' => $id, 'email' => $acc['email'], 'ok' => false, 'error' => $tok['error'] ?? 'token 刷新失败'];
             continue;
         }
@@ -770,6 +776,7 @@ function api_accounts_refresh_tokens(PDO $db, array $params, array $query): void
         } else {
             $db->prepare("UPDATE accounts SET last_token_refresh_at=? WHERE id=?")->execute([$now, $id]);
         }
+        health_record_event($db, $id, (string)$acc['email'], 'refresh', 'live', null, 'api');
         $results[] = ['id' => $id, 'email' => $acc['email'], 'ok' => true, 'refresh_token_updated' => $didUpdate];
     }
     api_ok([
@@ -1362,4 +1369,38 @@ function api_watch_cancel(PDO $db, array $params, array $query): void {
     $res = automation_cancel_watch($db, $id);
     if (empty($res['ok'])) api_response(404, (string)($res['error'] ?? '取码会话不存在'));
     api_ok($res['watch']);
+}
+
+// ==================== 健康度与趋势（v5.0.0） ====================
+function api_health_summary(PDO $db, array $params, array $query): void {
+    api_ok(health_summary($db));
+}
+
+function api_health_errors(PDO $db, array $params, array $query): void {
+    $days = max(1, min(365, (int)($query['days'] ?? 7)));
+    api_ok(health_error_summary($db, $days));
+}
+
+function api_health_events(PDO $db, array $params, array $query): void {
+    $rows = health_recent_events($db, [
+        'limit' => (int)($query['limit'] ?? 100),
+        'account_id' => (int)($query['account_id'] ?? 0),
+        'email' => trim((string)($query['email'] ?? '')),
+        'event_type' => trim((string)($query['event_type'] ?? '')),
+        'status' => trim((string)($query['status'] ?? '')),
+        'days' => (int)($query['days'] ?? 0),
+    ]);
+    api_ok(['events' => $rows, 'count' => count($rows)]);
+}
+
+function api_stats_trends(PDO $db, array $params, array $query): void {
+    $days = max(1, min(365, (int)($query['days'] ?? 30)));
+    $series = health_daily_series($db, $days);
+    api_ok(['days' => $days, 'series' => $series, 'count' => count($series)]);
+}
+
+function api_health_snapshot(PDO $db, array $params, array $query): void {
+    $res = health_snapshot_run($db);
+    if (empty($res['ok'])) api_response(409, (string)($res['error'] ?? '执行失败'), $res);
+    api_ok($res);
 }

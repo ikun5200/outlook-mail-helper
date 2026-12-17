@@ -1,5 +1,14 @@
 # 更新日志
 
+## v5.0.0
+- 新增健康中心页面（`health.php`）：存活率/Live/Dead/Unknown 概览、今日刷新成功与失败率、令牌新鲜度、近 24h 检测失败
+- 新增数据库表：`account_events`、`stats_daily`、`health_alerts`
+- 检测与令牌刷新事件归类：`missing_credential` / `token_invalid` / `imap_auth` / `network` / `rate_limit` / `other`，记录来源（手动/定时/API/任务）
+- 每日账号快照与趋势图（7/30/90 天）；错误归因统计（检测失败分类 + 当前 Dead 原因分布）
+- 健康告警规则：Live 数量下降、Dead 占比、今日刷新失败率阈值；支持 TG 推送并记录告警历史
+- scheduler 容器新增 `health` 健康快照任务（默认关闭）；`GET /scheduler/status` 增加 `mail_watch` 与 `health` 状态
+- 外部 API 新增 `GET /health/summary`、`GET /health/errors`、`GET /health/events`、`GET /stats/trends`、`POST /health/snapshot`
+
 ## v4.0.0
 - 新增安全中心页面（`security.php`）：API 总开关、多 API Key 管理（创建/编辑/启停/轮换/删除）、审计日志查询
 - 新增数据库表：`api_keys`、`audit_logs`、`login_attempts`

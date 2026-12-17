@@ -130,43 +130,60 @@ function record_check_failure(PDO $db, array $acc, string $now, string $err, str
     $threshold = max(0, (int)($opts['fail_threshold'] ?? 0));
     $autoDelete = !empty($opts['auto_delete_dead']);
     $cnt = (int)($acc['consecutive_fail'] ?? 0) + 1;
+    $source = (string)($opts['source'] ?? 'manual');
 
     if ($threshold > 0) {
         if ($canMarkDead && $cnt >= $threshold) {
             if ($autoDelete) {
                 $db->prepare("DELETE FROM accounts WHERE id=?")->execute([$id]);
-                return [
+                $result = [
                     'id' => $id, 'email' => $email, 'status' => 'dead', 'error' => $err,
                     'stage' => $stage, 'consecutive_fail' => $cnt, 'deleted' => true,
                 ];
+            } else {
+                $db->prepare("UPDATE accounts SET status='dead', last_check_at=?, last_error=?, consecutive_fail=? WHERE id=?")
+                    ->execute([$now, $err, $cnt, $id]);
+                $result = [
+                    'id' => $id, 'email' => $email, 'status' => 'dead', 'error' => $err,
+                    'stage' => $stage, 'consecutive_fail' => $cnt, 'deleted' => false,
+                ];
             }
-            $db->prepare("UPDATE accounts SET status='dead', last_check_at=?, last_error=?, consecutive_fail=? WHERE id=?")
+        } else {
+            $db->prepare("UPDATE accounts SET status='unknown', last_check_at=?, last_error=?, consecutive_fail=? WHERE id=?")
                 ->execute([$now, $err, $cnt, $id]);
-            return [
-                'id' => $id, 'email' => $email, 'status' => 'dead', 'error' => $err,
+            $result = [
+                'id' => $id, 'email' => $email, 'status' => 'unknown', 'error' => $err,
                 'stage' => $stage, 'consecutive_fail' => $cnt, 'deleted' => false,
             ];
         }
-        $db->prepare("UPDATE accounts SET status='unknown', last_check_at=?, last_error=?, consecutive_fail=? WHERE id=?")
-            ->execute([$now, $err, $cnt, $id]);
-        return [
-            'id' => $id, 'email' => $email, 'status' => 'unknown', 'error' => $err,
-            'stage' => $stage, 'consecutive_fail' => $cnt, 'deleted' => false,
-        ];
+        health_record_event($db, $id, $email, 'check', (string)$result['status'], $err, $source);
+        return $result;
     }
 
     $status = $canMarkDead ? 'dead' : 'unknown';
     $db->prepare("UPDATE accounts SET status=?, last_check_at=?, last_error=?, consecutive_fail=? WHERE id=?")
         ->execute([$status, $now, $err, $cnt, $id]);
+    health_record_event($db, $id, $email, 'check', $status, $err, $source);
     return [
         'id' => $id, 'email' => $email, 'status' => $status, 'error' => $err,
         'stage' => $stage, 'consecutive_fail' => $cnt, 'deleted' => false,
     ];
 }
 
-function record_check_success(PDO $db, int $id, string $now): void {
+function record_check_success(PDO $db, int $id, string $now, ?array $acc = null, array $opts = []): void {
     $db->prepare("UPDATE accounts SET status='live', last_check_at=?, last_error=NULL, consecutive_fail=0, last_token_refresh_at=? WHERE id=?")
         ->execute([$now, $now, $id]);
+    $email = (string)($acc['email'] ?? '');
+    if ($email === '') {
+        try {
+            $stmt = $db->prepare("SELECT email FROM accounts WHERE id=?");
+            $stmt->execute([$id]);
+            $email = (string)($stmt->fetchColumn() ?: '');
+        } catch (Throwable $e) {}
+    }
+    if ($email !== '') {
+        health_record_event($db, $id, $email, 'check', 'live', null, (string)($opts['source'] ?? 'manual'));
+    }
 }
 
 /**
@@ -278,7 +295,7 @@ function check_accounts_parallel(PDO $db, array $accounts, array $opts = []): ar
             }
         }
 
-        record_check_success($db, $id, $now);
+        record_check_success($db, $id, $now, $acc, $opts);
         $results[$key] = [
             'id' => $id,
             'email' => $email,

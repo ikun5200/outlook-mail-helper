@@ -1052,6 +1052,38 @@ if ($action === 'security_toggle_api') {
     json_out(['ok' => true, 'api_enabled' => $newVal === '1']);
 }
 
+// ---------- 健康度与告警（v5.0.0） ----------
+if ($action === 'health_summary') {
+    json_out(['ok' => true, 'summary' => health_summary($db)]);
+}
+
+if ($action === 'health_trends') {
+    $days = max(1, min(365, (int)($_GET['days'] ?? 30)));
+    json_out(['ok' => true, 'days' => $days, 'series' => health_daily_series($db, $days)]);
+}
+
+if ($action === 'health_errors') {
+    $days = max(1, min(365, (int)($_GET['days'] ?? 7)));
+    json_out(['ok' => true, 'summary' => health_error_summary($db, $days)]);
+}
+
+if ($action === 'health_events') {
+    $rows = health_recent_events($db, [
+        'limit' => (int)($_GET['limit'] ?? 100),
+        'account_id' => (int)($_GET['account_id'] ?? 0),
+        'email' => trim((string)($_GET['email'] ?? '')),
+        'event_type' => trim((string)($_GET['event_type'] ?? '')),
+        'status' => trim((string)($_GET['status'] ?? '')),
+        'days' => (int)($_GET['days'] ?? 0),
+    ]);
+    json_out(['ok' => true, 'events' => $rows]);
+}
+
+if ($action === 'health_run_snapshot') {
+    $res = health_snapshot_run($db);
+    json_out($res, !empty($res['ok']) ? 200 : 409);
+}
+
 // ---------- 运维：按当前规则重算 mail_group ----------
 if ($action === 'reclassify_groups') {
     try {
@@ -1079,6 +1111,7 @@ function do_check_account(PDO $db, array $acc): array {
         $err = '缺少 OAuth 凭证（client_id / refresh_token）';
         $db->prepare("UPDATE accounts SET status='dead', last_check_at=?, last_error=? WHERE id=?")
             ->execute([$now, $err, $id]);
+        health_record_event($db, $id, $email, 'check', 'dead', $err, 'manual');
         return ['id' => $id, 'email' => $email, 'status' => 'dead', 'error' => $err];
     }
 
@@ -1087,6 +1120,7 @@ function do_check_account(PDO $db, array $acc): array {
         $err = $tok['error'] ?? 'token 失败';
         $db->prepare("UPDATE accounts SET status='dead', last_check_at=?, last_error=? WHERE id=?")
             ->execute([$now, $err, $id]);
+        health_record_event($db, $id, $email, 'check', 'dead', $err, 'manual');
         return ['id' => $id, 'email' => $email, 'status' => 'dead', 'error' => $err, 'stage' => 'oauth'];
     }
 
@@ -1104,13 +1138,13 @@ function do_check_account(PDO $db, array $acc): array {
             $status = $imapFailDead ? 'dead' : 'unknown';
             $db->prepare("UPDATE accounts SET status=?, last_check_at=?, last_error=? WHERE id=?")
                 ->execute([$status, $now, $err, $id]);
+            health_record_event($db, $id, $email, 'check', $status, $err, 'manual');
             return ['id' => $id, 'email' => $email, 'status' => $status, 'error' => $err, 'stage' => 'imap'];
         }
         $host = $probe['host'] ?? '';
     }
 
-    $db->prepare("UPDATE accounts SET status='live', last_check_at=?, last_error=NULL, consecutive_fail=0, last_token_refresh_at=? WHERE id=?")
-        ->execute([$now, $now, $id]);
+    record_check_success($db, $id, $now, $acc, ['source' => 'manual']);
     return [
         'id' => $id,
         'email' => $email,

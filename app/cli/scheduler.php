@@ -39,6 +39,10 @@ while (true) {
                 $res = scheduler_mail_watch_run($db);
                 echo '[scheduler] mail_watch: ' . ($res['summary'] ?? json_encode($res, JSON_UNESCAPED_UNICODE)) . "\n";
             }
+            if (scheduler_health_due($db)) {
+                $res = health_snapshot_run($db);
+                echo '[scheduler] health: ' . ($res['summary'] ?? json_encode($res, JSON_UNESCAPED_UNICODE)) . "\n";
+            }
         }
     } catch (Throwable $e) {
         echo '[scheduler] error: ' . $e->getMessage() . "\n";

@@ -47,6 +47,7 @@
         <a class="btn" href="get_token.php">拿 Token</a>
         <a class="btn" href="automation.php">自动化</a>
         <a class="btn" href="security.php">安全中心</a>
+        <a class="btn" href="health.php">健康中心</a>
         <hr>
         <a class="btn" href="<?= htmlspecialchars(APP_REPO_URL, ENT_QUOTES, 'UTF-8') ?>" target="_blank" rel="noopener">GitHub 仓库</a>
         <button class="btn danger" onclick="doLogout()">退出登录</button>
@@ -915,13 +916,17 @@ async function loadSchedulerStatus(){
     const r = await (await fetch('api.php?action=scheduler_status',{headers:{'X-Requested-With':'XMLHttpRequest'}})).json();
     if(!r.ok){ box.textContent = r.error||'读取失败'; return; }
     const s = r.status||{};
-    const tr = s.token_refresh||{}, au = s.auto_check||{};
+    const tr = s.token_refresh||{}, au = s.auto_check||{}, mw = s.mail_watch||{}, he = s.health||{};
     box.innerHTML = `
       <div style="font-size:12px;line-height:1.8;color:#334155">
         <div><b>定时刷新令牌：</b>${tr.enabled?'已启用':'已关闭'} · 间隔 ${tr.interval_minutes} 分钟 · 每批 ${tr.batch} · 并发 ${tr.concurrency} · 最近执行：${esc(tr.last_run_at||'从未')}</div>
         <div style="color:#64748b;word-break:break-all">${esc(tr.last_result||'暂无结果')}</div>
         <div style="margin-top:6px"><b>自动检测状态：</b>${au.enabled?'已启用':'已关闭'} · 间隔 ${au.interval_minutes} 分钟 · 每批 ${au.batch} · 并发 ${au.concurrency} · 失败阈值 ${au.fail_threshold} 次 · 自动删除Dead：${au.auto_delete_dead?'开启':'关闭'} · TG 汇总：${au.tg_notify?'开启':'关闭'} · 最近执行：${esc(au.last_run_at||'从未')}</div>
         <div style="color:#64748b;word-break:break-all">${esc(au.last_result||'暂无结果')}</div>
+        <div style="margin-top:6px"><b>邮件监听：</b>${mw.enabled?'已启用':'已关闭'} · 间隔 ${mw.interval_minutes} 分钟 · 每批 ${mw.batch} · 最近执行：${esc(mw.last_run_at||'从未')}</div>
+        <div style="color:#64748b;word-break:break-all">${esc(mw.last_result||'暂无结果')}</div>
+        <div style="margin-top:6px"><b>健康快照：</b>${he.enabled?'已启用':'已关闭'} · 间隔 ${he.interval_minutes} 分钟 · 告警：${he.alert_enabled?'开启':'关闭'} · 最近执行：${esc(he.last_run_at||'从未')}</div>
+        <div style="color:#64748b;word-break:break-all">${esc(he.last_result||'暂无结果')}</div>
         <div style="margin-top:8px;display:flex;gap:8px;flex-wrap:wrap">
           <button type="button" class="btn" onclick="runSchedulerTask('token_refresh', this)">立即刷新一次令牌</button>
           <button type="button" class="btn" onclick="runSchedulerTask('auto_check', this)">立即检测一次状态</button>
@@ -954,7 +959,7 @@ async function runSchedulerTask(task, btn){
 
 async function openSettings(){
   await loadRuntimeSettings();
-  const groupOrder = ['account','basic','proxy','check','network','oauth','mail','extract','api','scheduler','automation','tg'];
+  const groupOrder = ['account','basic','proxy','check','network','oauth','mail','extract','api','scheduler','automation','health','tg'];
   const labels = Object.assign({account:'账号安全'}, settingsGroups||{});
   const tabs = groupOrder.filter(g => g==='account' || Object.keys(settingsSchema).some(k => (settingsSchema[k].group||'basic')===g))
     .map(g=>`<button type="button" class="settings-tab ${g==='proxy'?'active':''}" data-g="${g}" onclick="renderSettingsTab('${g}')">${esc(labels[g]||g)}</button>`).join('');

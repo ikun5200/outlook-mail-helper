@@ -26,7 +26,7 @@ if (PHP_SAPI !== 'cli') {
     header('Referrer-Policy: same-origin');
 }
 
-const APP_VERSION = '4.0.0';
+const APP_VERSION = '5.0.0';
 const APP_REPO_URL = 'https://github.com/ikun5200/outlook-mail-helper';
 
 require_once __DIR__ . '/settings_schema.php';
@@ -36,6 +36,7 @@ require_once __DIR__ . '/job_store.php';
 require_once __DIR__ . '/scheduler_lib.php';
 require_once __DIR__ . '/mail_automation.php';
 require_once __DIR__ . '/security_lib.php';
+require_once __DIR__ . '/health_lib.php';
 
 $db_dir  = __DIR__ . DIRECTORY_SEPARATOR . 'data';
 $db_file = $db_dir . DIRECTORY_SEPARATOR . 'mail.db';
@@ -216,6 +217,39 @@ try {
         blocked_until TEXT,
         last_attempt_at TEXT,
         PRIMARY KEY (ip, username)
+    )");
+
+    // —— 健康度与告警（v5.0.0） ——
+    $db->exec("CREATE TABLE IF NOT EXISTS account_events (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        account_id INTEGER NOT NULL,
+        email TEXT NOT NULL DEFAULT '',
+        event_type TEXT NOT NULL DEFAULT 'check',
+        status TEXT NOT NULL DEFAULT '',
+        error_class TEXT NOT NULL DEFAULT '',
+        error_msg TEXT NOT NULL DEFAULT '',
+        source TEXT NOT NULL DEFAULT 'manual',
+        created_at DATETIME DEFAULT CURRENT_TIMESTAMP
+    )");
+    $db->exec("CREATE INDEX IF NOT EXISTS idx_account_events_account ON account_events(account_id, id)");
+    $db->exec("CREATE INDEX IF NOT EXISTS idx_account_events_created ON account_events(created_at)");
+    $db->exec("CREATE INDEX IF NOT EXISTS idx_account_events_type ON account_events(event_type, status, created_at)");
+    $db->exec("CREATE TABLE IF NOT EXISTS stats_daily (
+        date TEXT PRIMARY KEY,
+        total INTEGER NOT NULL DEFAULT 0,
+        live INTEGER NOT NULL DEFAULT 0,
+        dead INTEGER NOT NULL DEFAULT 0,
+        unknown INTEGER NOT NULL DEFAULT 0,
+        refresh_ok INTEGER NOT NULL DEFAULT 0,
+        refresh_fail INTEGER NOT NULL DEFAULT 0,
+        updated_at DATETIME DEFAULT CURRENT_TIMESTAMP
+    )");
+    $db->exec("CREATE TABLE IF NOT EXISTS health_alerts (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        alert_type TEXT NOT NULL DEFAULT '',
+        message TEXT NOT NULL DEFAULT '',
+        sent_ok INTEGER,
+        created_at DATETIME DEFAULT CURRENT_TIMESTAMP
     )");
     $needGroupBackfill = false;
     if (!in_array('mail_group', $colNames, true)) {

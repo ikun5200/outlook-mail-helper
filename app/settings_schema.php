@@ -245,6 +245,32 @@ function settings_schema(): array {
             'min' => 3, 'max' => 60,
         ],
 
+        // —— 健康度与告警 ——
+        'health_snapshot_enabled' => [
+            'group' => 'health', 'label' => '启用定时健康快照', 'type' => 'bool', 'default' => '0',
+            'hint' => '定时生成每日快照并评估告警规则',
+        ],
+        'health_snapshot_interval_minutes' => [
+            'group' => 'health', 'label' => '健康快照间隔(分钟)', 'type' => 'int', 'default' => '1440',
+            'min' => 60, 'max' => 10080,
+        ],
+        'health_alert_enabled' => [
+            'group' => 'health', 'label' => '启用告警通知(TG)', 'type' => 'bool', 'default' => '0',
+            'hint' => '触发告警时通过已配置的 TG Bot 发送汇总',
+        ],
+        'health_alert_live_drop_percent' => [
+            'group' => 'health', 'label' => 'Live 数量下降告警阈值(%)', 'type' => 'int', 'default' => '10',
+            'min' => 1, 'max' => 100, 'hint' => '与上一次快照相比 Live 数量下降达到该比例触发告警',
+        ],
+        'health_alert_dead_ratio_percent' => [
+            'group' => 'health', 'label' => 'Dead 占比告警阈值(%)', 'type' => 'int', 'default' => '50',
+            'min' => 1, 'max' => 100,
+        ],
+        'health_alert_refresh_fail_percent' => [
+            'group' => 'health', 'label' => '刷新失败率告警阈值(%)', 'type' => 'int', 'default' => '20',
+            'min' => 1, 'max' => 100, 'hint' => '今日刷新尝试不少于 5 次时评估',
+        ],
+
         // —— TG ——
         'tg_token' => [
             'group' => 'tg', 'label' => 'TG Bot Token', 'type' => 'string', 'default' => '',
@@ -267,6 +293,7 @@ function settings_groups(): array {
         'api'     => '外部 API',
         'scheduler' => '定时任务',
         'automation' => '邮件自动化',
+        'health'  => '健康与告警',
         'tg'      => 'Telegram',
     ];
 }

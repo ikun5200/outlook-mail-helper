@@ -563,7 +563,7 @@ POST /api/v1/groups/reclassify
 GET /api/v1/scheduler/status
 ```
 
-返回 `token_refresh` / `auto_check` 的开关、间隔、批大小、最近执行时间与最近结果摘要。
+返回 `token_refresh` / `auto_check` / `mail_watch` / `health` 的开关、间隔、批大小、最近执行时间与最近结果摘要。
 
 #### 11.2 立即执行一次
 
@@ -575,7 +575,7 @@ POST /api/v1/scheduler/run
 { "task": "token_refresh" }
 ```
 
-`task` 可为 `token_refresh` 或 `auto_check`；按当前批大小立即执行一次并返回摘要与统计。
+`task` 可为 `token_refresh` / `auto_check` / `mail_watch`；按当前批大小立即执行一次并返回摘要与统计。
 
 #### 定时任务设置项
 
@@ -640,7 +640,34 @@ Webhook 以 JSON POST 发送，头部包含：
 | webhook_max_attempts | 3 | 投递失败最大尝试次数 |
 | webhook_timeout | 10 | 投递超时（秒） |
 
-`POST /api/v1/scheduler/run` 的 `task` 现支持 `token_refresh` / `auto_check` / `mail_watch`；`GET /api/v1/scheduler/status` 增加 `mail_watch` 状态。
+`POST /api/v1/scheduler/run` 的 `task` 支持 `token_refresh` / `auto_check` / `mail_watch`；`GET /api/v1/scheduler/status` 包含 `token_refresh` / `auto_check` / `mail_watch` / `health` 状态。
+
+---
+
+### 14. 健康中心与趋势（v5.0.0）
+
+后台 `health.php` 展示号池健康概览、存活趋势图、错误归因、近期告警与检测/刷新事件。所有读取类接口使用 `read` 作用域，手动快照需要 `write` 或 `admin`。
+
+| 接口 | 说明 |
+|------|------|
+| `GET /api/v1/health/summary` | 当前健康概览：总数/Live/Dead/Unknown、存活率、今日刷新成功/失败/失败率、令牌新鲜度、近 24h 检测失败、告警配置、最近快照结果与近期告警 |
+| `GET /api/v1/health/errors?days=7` | 错误归因：近 N 天检测失败分类计数 + 当前 Dead 账号原因分布 |
+| `GET /api/v1/health/events?limit=&account_id=&email=&event_type=&status=&days=` | 检测/刷新事件明细（`event_type` 可为 `check` / `refresh`） |
+| `GET /api/v1/stats/trends?days=30` | 每日快照趋势（`date/total/live/dead/unknown/refresh_ok/refresh_fail`），自动刷新今日快照 |
+| `POST /api/v1/health/snapshot` | 立即生成今日快照并评估告警，返回快照、上次快照、告警与 TG 结果 |
+
+健康快照与告警设置（后台「设置 → 健康与告警」）：
+
+| 设置项 | 默认值 | 说明 |
+|--------|--------|------|
+| health_snapshot_enabled | 0（关） | 启用 scheduler 定时健康快照 |
+| health_snapshot_interval_minutes | 1440 | 快照间隔（分钟） |
+| health_alert_enabled | 0（关） | 启用 TG 告警通知 |
+| health_alert_live_drop_percent | 10 | Live 数量较上次快照下降达到该百分比触发告警 |
+| health_alert_dead_ratio_percent | 50 | Dead 账号占比达到该百分比触发告警 |
+| health_alert_refresh_fail_percent | 20 | 今日刷新失败率达到该百分比触发告警（当日刷新次数 ≥ 5 时评估） |
+
+后台内部接口（需登录 + CSRF）：`health_summary`、`health_trends`、`health_errors`、`health_events`、`health_run_snapshot`。
 
 ---
 

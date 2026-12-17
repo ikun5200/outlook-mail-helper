@@ -55,6 +55,7 @@ if ($mode === 'refresh') {
 $engineOpts = [
     'force_imap' => $forceImap,
     'force_update_token' => $forceUpdate,
+    'source' => 'job',
 ];
 job_append_log($job, 'worker 参数 mode=' . $mode . ' imap=' . ($forceImap ? '1' : '0') . ' update_token=' . ($forceUpdate ? '1' : '0'));
 job_write($jobId, $job);

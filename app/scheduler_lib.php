@@ -58,6 +58,10 @@ function scheduler_mail_watch_due(PDO $db): bool {
     return scheduler_task_due($db, 'mail_watch_enabled', 'mail_watch_interval_minutes', 'mail_watch_last_run', 5);
 }
 
+function scheduler_health_due(PDO $db): bool {
+    return scheduler_task_due($db, 'health_snapshot_enabled', 'health_snapshot_interval_minutes', 'health_last_run', 1440);
+}
+
 /**
  * 发送 TG 文本消息（复用现有 tg_token / tg_chatid 设置）
  */
@@ -147,6 +151,7 @@ function scheduler_token_refresh_run(PDO $db, array $opts = []): array {
                         $db->prepare("UPDATE accounts SET last_token_refresh_at=? WHERE id=?")
                             ->execute([$now, $id]);
                     }
+                    health_record_event($db, $id, (string)$acc['email'], 'refresh', 'live', null, 'scheduler');
                 } else {
                     $fail++;
                     $errMsg = (string)($tok['error'] ?? 'token刷新失败');
@@ -154,6 +159,7 @@ function scheduler_token_refresh_run(PDO $db, array $opts = []): array {
                     // 失败也记录尝试时间，避免失败账号长期占住轮转队首
                     $db->prepare("UPDATE accounts SET last_token_refresh_at=? WHERE id=?")
                         ->execute([$now, $id]);
+                    health_record_event($db, $id, (string)$acc['email'], 'refresh', 'dead', $errMsg, 'scheduler');
                 }
             }
         }
@@ -227,6 +233,7 @@ function scheduler_auto_check_run(PDO $db, array $opts = []): array {
                 'force_update_token' => true,
                 'fail_threshold' => $threshold,
                 'auto_delete_dead' => $autoDelete,
+                'source' => 'auto',
             ]);
             foreach ($results as $r) {
                 $st = $r['status'] ?? 'dead';
@@ -381,9 +388,12 @@ function scheduler_get_status(PDO $db): array {
     $tokLast = (int)setting_get_fresh('token_refresh_last_run', '0');
     $autoLast = (int)setting_get_fresh('auto_check_last_run', '0');
     $watchLast = (int)setting_get_fresh('mail_watch_last_run', '0');
+    $healthLast = (int)setting_get_fresh('health_last_run', '0');
+    $healthInterval = max(1, setting_int('health_snapshot_interval_minutes', 1440));
     $tokEnabled = setting_bool('token_refresh_enabled');
     $autoEnabled = setting_bool('auto_check_enabled');
     $watchEnabled = setting_bool('mail_watch_enabled');
+    $healthEnabled = setting_bool('health_snapshot_enabled');
 
     return [
         'server_time' => date('Y-m-d H:i:s'),
@@ -430,6 +440,17 @@ function scheduler_get_status(PDO $db): array {
                 ? date('Y-m-d H:i:s', intdiv($watchLast, 1000) + $watchInterval * 60)
                 : null,
             'last_result' => (string)setting_get_fresh('mail_watch_last_result', ''),
+        ],
+        'health' => [
+            'enabled' => $healthEnabled,
+            'interval_minutes' => $healthInterval,
+            'alert_enabled' => setting_bool('health_alert_enabled'),
+            'last_run_ms' => $healthLast,
+            'last_run_at' => $healthLast > 0 ? date('Y-m-d H:i:s', intdiv($healthLast, 1000)) : null,
+            'next_run_at' => ($healthEnabled && $healthLast > 0)
+                ? date('Y-m-d H:i:s', intdiv($healthLast, 1000) + $healthInterval * 60)
+                : null,
+            'last_result' => (string)setting_get_fresh('health_last_result', ''),
         ],
     ];
 }
