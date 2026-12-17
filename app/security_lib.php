@@ -16,6 +16,7 @@ function security_scopes(): array {
         'settings'   => '设置与分组（settings、groups）',
         'export'     => '导出凭证（export）',
         'automation' => '自动化（rules/webhooks/watch/deliveries）',
+        'backup'     => '备份与迁移（backups 列表/创建/预检/恢复）',
         'admin'      => '管理员（全部权限）',
     ];
 }
@@ -165,6 +166,7 @@ function security_required_scope(string $method, string $path): ?string {
     $path = '/' . ltrim($path, '/');
     if ($path === '/' || $path === '/ping') return null;
     if (str_starts_with($path, '/export')) return 'export';
+    if (str_starts_with($path, '/backups')) return 'backup';
     if (str_starts_with($path, '/settings') || str_starts_with($path, '/groups')) return 'settings';
     if (str_starts_with($path, '/jobs') || str_starts_with($path, '/scheduler')) return 'jobs';
     if (preg_match('#^/(rules|webhooks|webhook-deliveries|watch)(/|$)#', $path)) return 'automation';

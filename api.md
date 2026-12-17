@@ -27,6 +27,7 @@ X-API-Key: omh_xxxxxxxxxxxxxxxxxxxxxxxx
 | settings | `/settings`、`/groups/reclassify` |
 | export | `/export` |
 | automation | `/rules*`、`/webhooks*`、`/webhook-deliveries*`、`/watch*` |
+| backup | `/backups*`（列表/创建/预检/恢复） |
 | admin | 全部权限 |
 
 每个 Key 支持独立 IP 白名单、独立速率限制、有效期、启用停用与轮换；密钥明文只在创建/轮换时显示一次，数据库仅保存 SHA-256 哈希与前缀。缺少权限返回 code `403`。
@@ -555,6 +556,7 @@ POST /api/v1/groups/reclassify
 
 - **令牌定时刷新**：仅处理 `live` / `unknown` 账号，按最久未刷新顺序分批轮转；用 `refresh_token` 换新令牌并写回新的 `refresh_token`，`access_token` 不落库；**不探测 IMAP、不改变账号状态**。
 - **账号状态定时检测**：按最久未检测顺序轮询；连续失败达到 `check_fail_threshold`（默认 3 次）才标 `Dead`，未达阈值标 `unknown`；可选自动删除确认 Dead 的账号（默认关闭，需手动打开）；可选 TG 汇总（需配置 TG Token/Chat ID）。
+- **邮件监听 / 健康快照 / 定时加密备份**：分别见第 12 / 14 / 15 节，默认全部关闭。
 - 定时任务与手动后台任务互斥：后台任务运行中会跳过本轮。
 
 #### 11.1 查看调度状态
@@ -563,7 +565,7 @@ POST /api/v1/groups/reclassify
 GET /api/v1/scheduler/status
 ```
 
-返回 `token_refresh` / `auto_check` / `mail_watch` / `health` 的开关、间隔、批大小、最近执行时间与最近结果摘要。
+返回 `token_refresh` / `auto_check` / `mail_watch` / `health` / `backup` 的开关、间隔、批大小、最近执行时间与最近结果摘要。
 
 #### 11.2 立即执行一次
 
@@ -575,7 +577,7 @@ POST /api/v1/scheduler/run
 { "task": "token_refresh" }
 ```
 
-`task` 可为 `token_refresh` / `auto_check` / `mail_watch`；按当前批大小立即执行一次并返回摘要与统计。
+`task` 可为 `token_refresh` / `auto_check` / `mail_watch` / `health` / `backup`；按当前批大小立即执行一次并返回摘要与统计。
 
 #### 定时任务设置项
 
@@ -640,7 +642,7 @@ Webhook 以 JSON POST 发送，头部包含：
 | webhook_max_attempts | 3 | 投递失败最大尝试次数 |
 | webhook_timeout | 10 | 投递超时（秒） |
 
-`POST /api/v1/scheduler/run` 的 `task` 支持 `token_refresh` / `auto_check` / `mail_watch`；`GET /api/v1/scheduler/status` 包含 `token_refresh` / `auto_check` / `mail_watch` / `health` 状态。
+`POST /api/v1/scheduler/run` 的 `task` 支持 `token_refresh` / `auto_check` / `mail_watch` / `health` / `backup`；`GET /api/v1/scheduler/status` 包含对应任务状态。
 
 ---
 
@@ -740,6 +742,50 @@ v4.0.0 安全增强：
 - 登录失败 5 次锁定 10 分钟（按 IP+用户名）
 - 外部 API 请求不创建 PHP Session；速率限制按 Key+IP 维度文件锁计数
 - 审计日志记录管理员写操作、外部 API 写请求与导出、登录成功/失败/受限
+
+### 15. 备份与迁移（v6.0.0）
+
+后台 `backup.php` 可创建/下载/删除加密快照，并在恢复前进行预检对比。快照文件位于 `data/backups/*.omhbak`，加密算法 AES-256-GCM（PBKDF2-SHA256 派生密钥，口令至少 8 位），内容包括账号、设置、自动化规则与 Webhook 配置。
+
+| 接口 | 说明 |
+|------|------|
+| `GET /api/v1/backups` | 快照列表与备份运行状态（口令是否已配置、保留份数、定时/WebDAV 状态、最近执行结果） |
+| `POST /api/v1/backups` | 创建加密快照：`name`、`passphrase`（留空使用设置中的备份口令）、`upload`（可选同时上传 WebDAV） |
+| `GET /api/v1/backups/{id}` | 单份快照元数据（不含内容） |
+| `DELETE /api/v1/backups/{id}` | 删除快照及本地文件 |
+| `POST /api/v1/backups/preflight` | 恢复预检：`id` 或 `content_base64`（上传 .omhbak 文件内容），以及 `passphrase`；返回 added/updated/same/conflict/deleted 与样例 |
+| `POST /api/v1/backups/restore` | 执行恢复：同上来源 + `confirm: true`，可选 `delete_missing`（删除缺失账号）、`restore_settings`（合并设置）、`restore_automation`（替换规则与 Webhook）；恢复前自动创建当前状态快照 |
+
+外部 API 调用 `/backups*` 需要 Key 具备 `backup`（或 `admin`）作用域。后台内部接口（需登录 + CSRF）：`backup_list`、`backup_create`、`backup_delete`、`backup_download`、`backup_preflight`、`backup_restore`。
+
+备份设置项（后台「设置 → 备份与迁移」）：
+
+| 设置项 | 默认值 | 说明 |
+|--------|--------|------|
+| backup_passphrase | 空 | 备份加密口令（至少 8 位）；定时备份与留空时使用，请妥善保管 |
+| backup_retention_count | 10 | 本地快照保留份数，超出自动清理最旧快照 |
+| backup_snapshot_enabled | 0（关） | 启用 scheduler 定时加密备份 |
+| backup_snapshot_interval_minutes | 1440 | 定时备份间隔（分钟） |
+| backup_webdav_enabled | 0（关） | 快照创建后自动上传 WebDAV |
+| backup_webdav_url | 空 | WebDAV 地址，如 `https://dav.example.com/remote.php/dav/files/user/` |
+| backup_webdav_username | 空 | WebDAV 用户名（Basic Auth） |
+| backup_webdav_password | 空 | WebDAV 密码或应用密码 |
+| backup_webdav_path | outlook-mail-helper | WebDAV 目标目录，不存在时尝试 MKCOL 创建 |
+
+CLI（在容器内执行）：
+
+```bash
+php /var/www/app/cli/backup.php create --name=升级前备份 [--passphrase=口令] [--upload]
+php /var/www/app/cli/backup.php list
+php /var/www/app/cli/backup.php preflight <快照ID|文件路径> [--passphrase=口令]
+php /var/www/app/cli/restore.php <快照ID|文件路径> [--passphrase=口令] [--replace] [--restore-settings] [--restore-automation] [--dry-run]
+php /var/www/app/cli/backup.php delete <快照ID>
+php /var/www/app/cli/backup.php prune
+```
+
+`POST /api/v1/scheduler/run` 的 `task` 也支持 `backup`（立即执行一次定时备份逻辑，受 `backup_passphrase` 等设置约束）。
+
+---
 
 ## 后台设置说明
 

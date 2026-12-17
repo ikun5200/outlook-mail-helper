@@ -1,5 +1,15 @@
 # 更新日志
 
+## v6.0.0
+- 新增备份与迁移中心页面（`backup.php`）：加密快照创建/列表/下载/删除、恢复预检对比、确认恢复（恢复前自动快照）
+- 快照加密：AES-256-GCM + PBKDF2-SHA256（至少 8 位口令，默认 12 万次迭代），包含账号、设置、自动化规则与 Webhook 配置
+- 新增数据库表：`backup_snapshots`
+- 恢复预检：新增 / 更新 / 相同 / 冲突无效行 / 删除缺失 统计与样例；恢复支持合并或删除缺失账号、可选合并设置、可选替换自动化规则与 Webhook
+- 定时加密备份任务 `backup`（scheduler 容器，默认关闭），支持保留份数自动清理与 WebDAV 自动上传（MKCOL + PUT）
+- 新增 CLI：`php cli/backup.php`（create/list/preflight/restore/delete/prune）与 `php cli/restore.php`
+- 外部 API 新增 `backup` 作用域与 `GET/POST /backups`、`GET/DELETE /backups/{id}`、`POST /backups/preflight`、`POST /backups/restore`
+- 后台「设置 → 备份与迁移」新增备份口令、保留份数、定时间隔、WebDAV 配置；调度状态与设置页显示定时备份状态
+
 ## v5.0.0
 - 新增健康中心页面（`health.php`）：存活率/Live/Dead/Unknown 概览、今日刷新成功与失败率、令牌新鲜度、近 24h 检测失败
 - 新增数据库表：`account_events`、`stats_daily`、`health_alerts`

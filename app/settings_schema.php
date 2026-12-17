@@ -271,6 +271,41 @@ function settings_schema(): array {
             'min' => 1, 'max' => 100, 'hint' => '今日刷新尝试不少于 5 次时评估',
         ],
 
+        // —— 备份与迁移 ——
+        'backup_passphrase' => [
+            'group' => 'backup', 'label' => '备份口令（至少 8 位）', 'type' => 'password', 'default' => '',
+            'hint' => '用于加密/解密快照；请妥善保管，忘记口令将无法恢复备份',
+        ],
+        'backup_retention_count' => [
+            'group' => 'backup', 'label' => '本地快照保留份数', 'type' => 'int', 'default' => '10',
+            'min' => 1, 'max' => 200, 'hint' => '超过份数时自动清理最旧的快照',
+        ],
+        'backup_snapshot_enabled' => [
+            'group' => 'backup', 'label' => '启用定时加密备份', 'type' => 'bool', 'default' => '0',
+            'hint' => '由 scheduler 容器按间隔创建加密快照（使用上方备份口令）',
+        ],
+        'backup_snapshot_interval_minutes' => [
+            'group' => 'backup', 'label' => '定时备份间隔(分钟)', 'type' => 'int', 'default' => '1440',
+            'min' => 30, 'max' => 20160,
+        ],
+        'backup_webdav_enabled' => [
+            'group' => 'backup', 'label' => '上传快照到 WebDAV', 'type' => 'bool', 'default' => '0',
+        ],
+        'backup_webdav_url' => [
+            'group' => 'backup', 'label' => 'WebDAV 地址', 'type' => 'string', 'default' => '',
+            'hint' => '如 https://dav.example.com/remote.php/dav/files/user/',
+        ],
+        'backup_webdav_username' => [
+            'group' => 'backup', 'label' => 'WebDAV 用户名', 'type' => 'string', 'default' => '',
+        ],
+        'backup_webdav_password' => [
+            'group' => 'backup', 'label' => 'WebDAV 密码', 'type' => 'password', 'default' => '',
+        ],
+        'backup_webdav_path' => [
+            'group' => 'backup', 'label' => 'WebDAV 目标目录', 'type' => 'string', 'default' => 'outlook-mail-helper',
+            'hint' => '相对 WebDAV 地址的目录，不存在时会尝试自动创建',
+        ],
+
         // —— TG ——
         'tg_token' => [
             'group' => 'tg', 'label' => 'TG Bot Token', 'type' => 'string', 'default' => '',
@@ -294,6 +329,7 @@ function settings_groups(): array {
         'scheduler' => '定时任务',
         'automation' => '邮件自动化',
         'health'  => '健康与告警',
+        'backup'  => '备份与迁移',
         'tg'      => 'Telegram',
     ];
 }

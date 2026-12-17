@@ -43,6 +43,10 @@ while (true) {
                 $res = health_snapshot_run($db);
                 echo '[scheduler] health: ' . ($res['summary'] ?? json_encode($res, JSON_UNESCAPED_UNICODE)) . "\n";
             }
+            if (scheduler_backup_due($db)) {
+                $res = backup_run_scheduled($db);
+                echo '[scheduler] backup: ' . ($res['summary'] ?? json_encode($res, JSON_UNESCAPED_UNICODE)) . "\n";
+            }
         }
     } catch (Throwable $e) {
         echo '[scheduler] error: ' . $e->getMessage() . "\n";

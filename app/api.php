@@ -18,6 +18,7 @@ $__mutating_actions = [
     'automation_webhook_delete', 'automation_webhook_test', 'automation_retry_delivery',
     'security_api_key_create', 'security_api_key_update', 'security_api_key_delete',
     'security_api_key_rotate', 'security_toggle_api',
+    'backup_create', 'backup_delete', 'backup_preflight', 'backup_restore',
 ];
 if ($__http_method !== 'GET' || in_array($action, $__mutating_actions, true)) {
     $__csrf = (string)($_SERVER['HTTP_X_CSRF_TOKEN'] ?? '');
@@ -836,8 +837,12 @@ if ($action === 'scheduler_run') {
         $res = scheduler_auto_check_run($db);
     } elseif ($task === 'mail_watch') {
         $res = scheduler_mail_watch_run($db);
+    } elseif ($task === 'health') {
+        $res = health_snapshot_run($db);
+    } elseif ($task === 'backup') {
+        $res = backup_run_scheduled($db);
     } else {
-        json_out(['ok' => false, 'error' => 'task 必须为 token_refresh、auto_check 或 mail_watch'], 400);
+        json_out(['ok' => false, 'error' => 'task 必须为 token_refresh、auto_check、mail_watch、health 或 backup'], 400);
     }
     json_out($res, !empty($res['ok']) ? 200 : 409);
 }
@@ -1050,6 +1055,83 @@ if ($action === 'security_toggle_api') {
     }
     settings_save($db, ['api_enabled' => $newVal]);
     json_out(['ok' => true, 'api_enabled' => $newVal === '1']);
+}
+
+// ---------- 备份与迁移（v6.0.0） ----------
+if ($action === 'backup_list') {
+    json_out([
+        'ok' => true,
+        'snapshots' => backup_list($db),
+        'summary' => backup_runtime_summary($db),
+    ]);
+}
+
+if ($action === 'backup_create') {
+    $input = json_decode((string)file_get_contents('php://input'), true);
+    if (!is_array($input)) $input = $_POST;
+    $pass = (string)($input['passphrase'] ?? '');
+    if ($pass === '') $pass = (string)setting_get_fresh('backup_passphrase', '');
+    $res = backup_create_snapshot($db, $pass, (string)($input['name'] ?? ''), 'manual', [
+        'upload' => !empty($input['upload']),
+    ]);
+    json_out($res, !empty($res['ok']) ? 200 : 400);
+}
+
+if ($action === 'backup_delete') {
+    $input = json_decode((string)file_get_contents('php://input'), true);
+    if (!is_array($input)) $input = $_POST;
+    $id = (int)($input['id'] ?? 0);
+    $res = backup_delete_snapshot($db, $id);
+    json_out($res, !empty($res['ok']) ? 200 : 404);
+}
+
+if ($action === 'backup_download') {
+    $id = (int)($_GET['id'] ?? 0);
+    $row = backup_snapshot_row($db, $id);
+    if (!$row) json_out(['ok' => false, 'error' => '备份快照不存在'], 404);
+    $path = backup_snapshot_path($row);
+    if (!is_file($path)) json_out(['ok' => false, 'error' => '备份文件不存在'], 404);
+    security_audit($db, 'admin', '1', (string)($_SESSION['admin_user'] ?? 'admin'), 'ui:backup_download', 'backup', (string)$id, '下载备份快照 #' . $id);
+    header('Content-Type: application/octet-stream');
+    header('Content-Disposition: attachment; filename="' . basename((string)$row['filename']) . '"');
+    header('Content-Length: ' . (string)filesize($path));
+    header('Cache-Control: no-store');
+    readfile($path);
+    exit;
+}
+
+if ($action === 'backup_preflight') {
+    $input = json_decode((string)file_get_contents('php://input'), true);
+    if (!is_array($input)) $input = $_POST;
+    $pass = (string)($input['passphrase'] ?? '');
+    if ($pass === '') $pass = (string)setting_get_fresh('backup_passphrase', '');
+    $dec = backup_decode_input($db, $input, $pass);
+    if (empty($dec['ok'])) json_out(['ok' => false, 'error' => $dec['error'] ?? '解密失败'], 400);
+    $pre = backup_preflight_payload($db, $dec['payload']);
+    json_out([
+        'ok' => true,
+        'source' => $dec['source'],
+        'meta' => $dec['meta'],
+        'manifest' => $dec['manifest'],
+        'preflight' => $pre,
+    ]);
+}
+
+if ($action === 'backup_restore') {
+    $input = json_decode((string)file_get_contents('php://input'), true);
+    if (!is_array($input)) $input = $_POST;
+    if (empty($input['confirm'])) json_out(['ok' => false, 'error' => '需要确认恢复（confirm=1）才能执行'], 400);
+    $pass = (string)($input['passphrase'] ?? '');
+    if ($pass === '') $pass = (string)setting_get_fresh('backup_passphrase', '');
+    $dec = backup_decode_input($db, $input, $pass);
+    if (empty($dec['ok'])) json_out(['ok' => false, 'error' => $dec['error'] ?? '解密失败'], 400);
+    $res = backup_restore_payload($db, $dec['payload'], $pass, [
+        'delete_missing' => !empty($input['delete_missing']),
+        'restore_settings' => !empty($input['restore_settings']),
+        'restore_automation' => !empty($input['restore_automation']),
+    ]);
+    $res['source'] = $dec['source'];
+    json_out($res, !empty($res['ok']) ? 200 : 400);
 }
 
 // ---------- 健康度与告警（v5.0.0） ----------

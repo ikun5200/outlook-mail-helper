@@ -129,6 +129,12 @@ function api_build_routes(): array {
         'GET /health/events'                   => 'api_health_events',
         'GET /stats/trends'                     => 'api_stats_trends',
         'POST /health/snapshot'                 => 'api_health_snapshot',
+        'GET /backups'                          => 'api_backups_list',
+        'POST /backups'                         => 'api_backup_create',
+        'POST /backups/preflight'               => 'api_backup_preflight',
+        'POST /backups/restore'                 => 'api_backup_restore',
+        'GET /backups/{id}'                     => 'api_backup_get',
+        'DELETE /backups/{id}'                  => 'api_backup_delete',
     ];
 }
 
@@ -1165,8 +1171,12 @@ function api_scheduler_run(PDO $db, array $params, array $query): void {
         $res = scheduler_auto_check_run($db);
     } elseif ($task === 'mail_watch') {
         $res = scheduler_mail_watch_run($db);
+    } elseif ($task === 'health') {
+        $res = health_snapshot_run($db);
+    } elseif ($task === 'backup') {
+        $res = backup_run_scheduled($db);
     } else {
-        api_response(400, 'task 必须为 token_refresh、auto_check 或 mail_watch');
+        api_response(400, 'task 必须为 token_refresh、auto_check、mail_watch、health 或 backup');
     }
     if (empty($res['ok'])) api_response(409, (string)($res['error'] ?? '执行失败'), $res);
     api_ok($res);
@@ -1402,5 +1412,67 @@ function api_stats_trends(PDO $db, array $params, array $query): void {
 function api_health_snapshot(PDO $db, array $params, array $query): void {
     $res = health_snapshot_run($db);
     if (empty($res['ok'])) api_response(409, (string)($res['error'] ?? '执行失败'), $res);
+    api_ok($res);
+}
+
+// ==================== 备份与迁移（v6.0.0） ====================
+function api_backups_list(PDO $db, array $params, array $query): void {
+    api_ok(['snapshots' => backup_list($db), 'summary' => backup_runtime_summary($db)]);
+}
+
+function api_backup_get(PDO $db, array $params, array $query): void {
+    $row = backup_snapshot_row($db, (int)($params['id'] ?? 0));
+    if (!$row) api_response(404, '备份快照不存在');
+    api_ok(['snapshot' => $row]);
+}
+
+function api_backup_create(PDO $db, array $params, array $query): void {
+    $input = api_json_input();
+    if (!$input) $input = $_POST;
+    $pass = (string)($input['passphrase'] ?? '');
+    if ($pass === '') $pass = (string)setting_get_fresh('backup_passphrase', '');
+    $res = backup_create_snapshot($db, $pass, (string)($input['name'] ?? ''), 'api', [
+        'upload' => api_bool_val($input['upload'] ?? null, false),
+    ]);
+    if (empty($res['ok'])) api_response(400, (string)($res['error'] ?? '创建备份失败'), $res);
+    api_ok($res);
+}
+
+function api_backup_delete(PDO $db, array $params, array $query): void {
+    $res = backup_delete_snapshot($db, (int)($params['id'] ?? 0));
+    if (empty($res['ok'])) api_response(404, (string)($res['error'] ?? '删除失败'));
+    api_ok($res);
+}
+
+function api_backup_preflight(PDO $db, array $params, array $query): void {
+    $input = api_json_input();
+    if (!$input) $input = $_POST;
+    $pass = (string)($input['passphrase'] ?? '');
+    if ($pass === '') $pass = (string)setting_get_fresh('backup_passphrase', '');
+    $dec = backup_decode_input($db, $input, $pass);
+    if (empty($dec['ok'])) api_response(400, (string)($dec['error'] ?? '解密失败'));
+    api_ok([
+        'source' => $dec['source'],
+        'meta' => $dec['meta'],
+        'manifest' => $dec['manifest'],
+        'preflight' => backup_preflight_payload($db, $dec['payload']),
+    ]);
+}
+
+function api_backup_restore(PDO $db, array $params, array $query): void {
+    $input = api_json_input();
+    if (!$input) $input = $_POST;
+    if (!api_bool_val($input['confirm'] ?? null, false)) api_response(400, '需要确认恢复（confirm=true）');
+    $pass = (string)($input['passphrase'] ?? '');
+    if ($pass === '') $pass = (string)setting_get_fresh('backup_passphrase', '');
+    $dec = backup_decode_input($db, $input, $pass);
+    if (empty($dec['ok'])) api_response(400, (string)($dec['error'] ?? '解密失败'));
+    $res = backup_restore_payload($db, $dec['payload'], $pass, [
+        'delete_missing' => api_bool_val($input['delete_missing'] ?? null, false),
+        'restore_settings' => api_bool_val($input['restore_settings'] ?? null, false),
+        'restore_automation' => api_bool_val($input['restore_automation'] ?? null, false),
+    ]);
+    $res['source'] = $dec['source'];
+    if (empty($res['ok'])) api_response(400, (string)($res['error'] ?? '恢复失败'), $res);
     api_ok($res);
 }

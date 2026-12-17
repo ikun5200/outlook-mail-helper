@@ -390,10 +390,13 @@ function scheduler_get_status(PDO $db): array {
     $watchLast = (int)setting_get_fresh('mail_watch_last_run', '0');
     $healthLast = (int)setting_get_fresh('health_last_run', '0');
     $healthInterval = max(1, setting_int('health_snapshot_interval_minutes', 1440));
+    $backupLast = (int)setting_get_fresh('backup_last_run', '0');
+    $backupInterval = max(1, setting_int('backup_snapshot_interval_minutes', 1440));
     $tokEnabled = setting_bool('token_refresh_enabled');
     $autoEnabled = setting_bool('auto_check_enabled');
     $watchEnabled = setting_bool('mail_watch_enabled');
     $healthEnabled = setting_bool('health_snapshot_enabled');
+    $backupEnabled = setting_bool('backup_snapshot_enabled');
 
     return [
         'server_time' => date('Y-m-d H:i:s'),
@@ -451,6 +454,18 @@ function scheduler_get_status(PDO $db): array {
                 ? date('Y-m-d H:i:s', intdiv($healthLast, 1000) + $healthInterval * 60)
                 : null,
             'last_result' => (string)setting_get_fresh('health_last_result', ''),
+        ],
+        'backup' => [
+            'enabled' => $backupEnabled,
+            'interval_minutes' => $backupInterval,
+            'retention_count' => max(1, setting_int('backup_retention_count', 10)),
+            'webdav_enabled' => setting_bool('backup_webdav_enabled'),
+            'last_run_ms' => $backupLast,
+            'last_run_at' => $backupLast > 0 ? date('Y-m-d H:i:s', intdiv($backupLast, 1000)) : null,
+            'next_run_at' => ($backupEnabled && $backupLast > 0)
+                ? date('Y-m-d H:i:s', intdiv($backupLast, 1000) + $backupInterval * 60)
+                : null,
+            'last_result' => (string)setting_get_fresh('backup_last_result', ''),
         ],
     ];
 }

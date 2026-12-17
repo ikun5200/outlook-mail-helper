@@ -26,7 +26,7 @@ if (PHP_SAPI !== 'cli') {
     header('Referrer-Policy: same-origin');
 }
 
-const APP_VERSION = '5.0.0';
+const APP_VERSION = '6.0.0';
 const APP_REPO_URL = 'https://github.com/ikun5200/outlook-mail-helper';
 
 require_once __DIR__ . '/settings_schema.php';
@@ -37,6 +37,7 @@ require_once __DIR__ . '/scheduler_lib.php';
 require_once __DIR__ . '/mail_automation.php';
 require_once __DIR__ . '/security_lib.php';
 require_once __DIR__ . '/health_lib.php';
+require_once __DIR__ . '/backup_lib.php';
 
 $db_dir  = __DIR__ . DIRECTORY_SEPARATOR . 'data';
 $db_file = $db_dir . DIRECTORY_SEPARATOR . 'mail.db';
@@ -251,6 +252,18 @@ try {
         sent_ok INTEGER,
         created_at DATETIME DEFAULT CURRENT_TIMESTAMP
     )");
+    // —— 备份与迁移（v6.0.0） ——
+    $db->exec("CREATE TABLE IF NOT EXISTS backup_snapshots (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        filename TEXT NOT NULL,
+        name TEXT NOT NULL DEFAULT '',
+        size INTEGER NOT NULL DEFAULT 0,
+        manifest TEXT NOT NULL DEFAULT '{}',
+        encrypted INTEGER NOT NULL DEFAULT 1,
+        source TEXT NOT NULL DEFAULT 'manual',
+        created_at DATETIME DEFAULT CURRENT_TIMESTAMP
+    )");
+    $db->exec("CREATE INDEX IF NOT EXISTS idx_backup_snapshots_created ON backup_snapshots(created_at)");
     $needGroupBackfill = false;
     if (!in_array('mail_group', $colNames, true)) {
         $db->exec("ALTER TABLE accounts ADD COLUMN mail_group TEXT NOT NULL DEFAULT 'other'");
