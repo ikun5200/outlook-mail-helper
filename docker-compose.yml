@@ -7,3 +7,13 @@ services:
     volumes:
       - ./data:/var/www/app/data
     restart: unless-stopped
+
+  outlook-mail-helper-scheduler:
+    build: .
+    container_name: outlook-mail-helper-scheduler
+    command: ["php", "/var/www/app/cli/scheduler.php"]
+    volumes:
+      - ./data:/var/www/app/data
+    restart: unless-stopped
+    depends_on:
+      - outlook-mail-helper

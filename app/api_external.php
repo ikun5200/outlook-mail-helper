@@ -21,7 +21,7 @@ api_handle_request($method, $uri);
 function api_handle_request(string $method, string $uri): void {
     global $db;
 
-    // 鉴权
+    // 鉴权（统一由现有 api_enabled + API Key + IP 白名单控制）
     if (!api_verify_auth()) {
         api_response(401, '未授权访问，请检查 API Key');
     }
@@ -43,9 +43,10 @@ function api_handle_request(string $method, string $uri): void {
     $routes = api_build_routes();
     $params = [];
     $handler = null;
+    $method = strtoupper($method);
 
-    foreach ($routes as $pattern => $h) {
-        if (api_match_route($method . ' ' . $pattern, $method . ' ' . $path, $params)) {
+    foreach ($routes as $definition => $h) {
+        if (api_match_route($definition, $method, $path, $params)) {
             $handler = $h;
             break;
         }
@@ -64,35 +65,62 @@ function api_handle_request(string $method, string $uri): void {
 
 function api_build_routes(): array {
     return [
-        '/'                                     => 'api_ping',
-        '/ping'                                 => 'api_ping',
-        '/stats'                                => 'api_stats',
-        '/accounts'                             => 'api_accounts_list',
-        '/accounts/{id}'                        => 'api_accounts_get',
-        '/accounts/{id}/mails'                  => 'api_accounts_mails',
-        '/accounts/{id}/code'                   => 'api_accounts_code',
-        '/code'                                 => 'api_code',
-        '/accounts/check'                       => 'api_accounts_check',
+        'GET /'                                 => 'api_ping',
+        'GET /ping'                             => 'api_ping',
+        'GET /stats'                            => 'api_stats',
+        'GET /accounts'                         => 'api_accounts_list',
+        'POST /accounts'                        => 'api_accounts_create',
+        'POST /accounts/import'                 => 'api_accounts_import',
+        'POST /accounts/delete'                 => 'api_accounts_delete_batch',
+        'POST /accounts/remark'                 => 'api_accounts_remark',
+        'POST /accounts/check'                  => 'api_accounts_check',
+        'POST /accounts/refresh-token'          => 'api_accounts_refresh_tokens',
+        'GET /accounts/{id}'                    => 'api_accounts_get',
+        'PUT /accounts/{id}'                    => 'api_account_update',
+        'PATCH /accounts/{id}'                  => 'api_account_update',
+        'DELETE /accounts/{id}'                 => 'api_account_delete',
+        'GET /accounts/{id}/mails'              => 'api_accounts_mails',
+        'GET /accounts/{id}/code'               => 'api_accounts_code',
+        'GET /mails'                            => 'api_mails_batch',
+        'GET /code'                             => 'api_code',
+        'GET /export'                           => 'api_export',
+        'GET /settings'                         => 'api_settings_get',
+        'POST /settings'                        => 'api_settings_save',
+        'PATCH /settings'                       => 'api_settings_save',
+        'POST /groups/reclassify'               => 'api_groups_reclassify',
+        'GET /scheduler/status'                 => 'api_scheduler_status',
+        'POST /scheduler/run'                   => 'api_scheduler_run',
+        'POST /jobs'                            => 'api_jobs_start',
+        'GET /jobs'                             => 'api_jobs_list',
+        'GET /jobs/{id}'                        => 'api_jobs_get',
+        'POST /jobs/{id}/cancel'                => 'api_jobs_cancel',
     ];
 }
 
 // ==================== 路由匹配 ====================
-function api_match_route(string $definition, string $actual, array &$params): bool {
-    $defParts = explode('/', trim($definition, '/'));
-    $actParts = explode('/', trim($actual, '/'));
+function api_match_route(string $definition, string $method, string $actualPath, array &$params): bool {
+    $parts = explode(' ', $definition, 2);
+    if (count($parts) !== 2) return false;
+    [$defMethod, $defPath] = $parts;
+    if (strcasecmp($defMethod, $method) !== 0) return false;
+
+    $defParts = explode('/', trim($defPath, '/'));
+    $actParts = explode('/', trim($actualPath, '/'));
 
     if (count($defParts) !== count($actParts)) return false;
 
+    $tmp = [];
     for ($i = 0; $i < count($defParts); $i++) {
         $dp = $defParts[$i];
         $ap = $actParts[$i];
 
         if (str_starts_with($dp, '{') && str_ends_with($dp, '}')) {
-            $params[trim($dp, '{}')] = $ap;
+            $tmp[trim($dp, '{}')] = $ap;
         } elseif (strcasecmp($dp, $ap) !== 0) {
             return false;
         }
     }
+    $params = array_merge($params, $tmp);
     return true;
 }
 
@@ -219,6 +247,87 @@ function api_ok($data = null, string $message = 'success'): void {
     api_response(0, $message, $data);
 }
 
+// ==================== 请求辅助 ====================
+function api_raw_body(): string {
+    static $raw = null;
+    if ($raw === null) {
+        $raw = (string)file_get_contents('php://input');
+    }
+    return $raw;
+}
+
+function api_json_input(): array {
+    $j = json_decode(api_raw_body(), true);
+    return is_array($j) ? $j : [];
+}
+
+function api_bool_val($v, bool $default = false): bool {
+    if ($v === null) return $default;
+    if (is_bool($v)) return $v;
+    if (is_int($v)) return $v !== 0;
+    $s = strtolower(trim((string)$v));
+    if (in_array($s, ['1', 'true', 'yes', 'on', 'y'], true)) return true;
+    if (in_array($s, ['0', 'false', 'no', 'off', 'n', ''], true)) return false;
+    return $default;
+}
+
+function api_code_opts_from(array $params): array {
+    $opts = [];
+    foreach (['min_len', 'max_len'] as $k) {
+        if (isset($params[$k]) && $params[$k] !== '') {
+            $opts[$k === 'min_len' ? 'min_len' : 'max_len'] = max(1, (int)$params[$k]);
+        }
+    }
+    if (isset($params['keywords']) && $params['keywords'] !== '') {
+        $kw = $params['keywords'];
+        $opts['keywords'] = is_array($kw) ? $kw : preg_split('/[,，;|]+/u', (string)$kw);
+    }
+    if (isset($params['loose_6digit'])) $opts['loose_6digit'] = api_bool_val($params['loose_6digit']);
+    if (isset($params['extract_links'])) $opts['extract_links'] = api_bool_val($params['extract_links']);
+    return $opts;
+}
+
+function api_account_public(array $a): array {
+    $mg = (string)($a['mail_group'] ?? '');
+    if (!in_array($mg, account_group_values(), true)) {
+        $mg = account_group_from_email((string)($a['email'] ?? ''));
+    }
+    return [
+        'id' => (int)($a['id'] ?? 0),
+        'email' => (string)($a['email'] ?? ''),
+        'remark' => (string)($a['remark'] ?? ''),
+        'status' => ($a['status'] ?? '') ?: 'unknown',
+        'mail_group' => $mg,
+        'has_password' => array_key_exists('password', $a) ? !empty($a['password']) : !empty($a['has_password']),
+        'has_token' => array_key_exists('refresh_token', $a) ? !empty($a['refresh_token']) : !empty($a['has_token']),
+        'last_check_at' => $a['last_check_at'] ?? null,
+        'last_error' => $a['last_error'] ?? null,
+        'consecutive_fail' => (int)($a['consecutive_fail'] ?? 0),
+        'last_token_refresh_at' => $a['last_token_refresh_at'] ?? null,
+        'created_at' => $a['created_at'] ?? null,
+    ];
+}
+
+function api_settings_public(PDO $db): array {
+    $all = settings_all($db);
+    $out = [];
+    $masked = [];
+    foreach (settings_schema() as $key => $meta) {
+        $v = (string)($all[$key] ?? '');
+        if (($meta['type'] ?? '') === 'password') {
+            if ($v !== '') {
+                $out[$key] = '********';
+                $masked[] = $key;
+            } else {
+                $out[$key] = '';
+            }
+        } else {
+            $out[$key] = $v;
+        }
+    }
+    return ['settings' => $out, 'groups' => settings_groups(), 'masked_fields' => $masked];
+}
+
 // ==================== GET /api/v1/ping ====================
 function api_ping(PDO $db, array $params, array $query): void {
     $total = (int)$db->query("SELECT COUNT(*) FROM accounts")->fetchColumn();
@@ -226,7 +335,7 @@ function api_ping(PDO $db, array $params, array $query): void {
     $dead = (int)$db->query("SELECT COUNT(*) FROM accounts WHERE status='dead'")->fetchColumn();
 
     api_ok([
-        'version' => '1.0.5',
+        'version' => APP_VERSION,
         'service' => 'Outlook Mail Helper API',
         'time' => date('Y-m-d H:i:s'),
         'uptime' => (time() - ($_SERVER['REQUEST_TIME'] ?? time())),
@@ -263,7 +372,7 @@ function api_stats(PDO $db, array $params, array $query): void {
 function api_accounts_list(PDO $db, array $params, array $query): void {
     $status = trim((string)($query['status'] ?? 'all'));
     $group = account_group_normalize($query['group'] ?? 'all');
-    $search = trim((string)($query['search'] ?? ''));
+    $search = trim((string)($query['search'] ?? ($query['q'] ?? '')));
     $page = max(1, (int)($query['page'] ?? 1));
     $pageSize = min(300, max(1, (int)($query['page_size'] ?? 50)));
 
@@ -277,29 +386,14 @@ function api_accounts_list(PDO $db, array $params, array $query): void {
 
     $offset = ($page - 1) * $pageSize;
     $st = $db->prepare("SELECT id, email, remark, status, mail_group, last_check_at, last_error, created_at,
+        consecutive_fail, last_token_refresh_at,
         CASE WHEN IFNULL(password,'') != '' THEN 1 ELSE 0 END AS has_password,
         CASE WHEN IFNULL(refresh_token,'') != '' THEN 1 ELSE 0 END AS has_token
       FROM accounts $sqlWhere
       ORDER BY id DESC
       LIMIT $pageSize OFFSET $offset");
     $st->execute($bindParams);
-    $items = $st->fetchAll();
-
-    // 不暴露敏感字段
-    $items = array_map(function ($a) {
-        return [
-            'id' => (int)$a['id'],
-            'email' => $a['email'],
-            'remark' => $a['remark'] ?? '',
-            'status' => $a['status'] ?? 'unknown',
-            'mail_group' => $a['mail_group'] ?? 'other',
-            'has_password' => (int)($a['has_password'] ?? 0),
-            'has_token' => (int)($a['has_token'] ?? 0),
-            'last_check_at' => $a['last_check_at'],
-            'last_error' => $a['last_error'],
-            'created_at' => $a['created_at'],
-        ];
-    }, $items);
+    $items = array_map('api_account_public', $st->fetchAll());
 
     api_ok([
         'page' => $page,
@@ -312,66 +406,456 @@ function api_accounts_list(PDO $db, array $params, array $query): void {
 // ==================== GET /api/v1/accounts/{id} ====================
 function api_accounts_get(PDO $db, array $params, array $query): void {
     $id = (int)($params['id'] ?? 0);
-    $stmt = $db->prepare("SELECT id, email, remark, status, mail_group, last_check_at, last_error, created_at,
-        CASE WHEN IFNULL(password,'') != '' THEN 1 ELSE 0 END AS has_password,
-        CASE WHEN IFNULL(refresh_token,'') != '' THEN 1 ELSE 0 END AS has_token
-      FROM accounts WHERE id=?");
+    $stmt = $db->prepare("SELECT * FROM accounts WHERE id=?");
     $stmt->execute([$id]);
     $acc = $stmt->fetch();
+    if (!$acc) api_response(404, '账号不存在');
+    api_ok(api_account_public($acc));
+}
 
-    if (!$acc) {
-        api_response(404, '账号不存在');
+// ==================== POST /api/v1/accounts ====================
+function api_accounts_create(PDO $db, array $params, array $query): void {
+    $data = array_merge($query, api_json_input());
+    $raw = trim((string)($data['raw'] ?? ''));
+    if ($raw !== '') {
+        $parsed = parse_account_line($raw);
+        if (!$parsed) api_response(400, 'raw 格式错误，需要: 邮箱----密码----ClientID----RefreshToken');
+    } else {
+        $email = trim((string)($data['email'] ?? ''));
+        if ($email === '' || !str_contains($email, '@')) api_response(400, 'email 必填且格式有效');
+        $parsed = [
+            'email' => $email,
+            'password' => (string)($data['password'] ?? ''),
+            'client_id' => (string)($data['client_id'] ?? ''),
+            'refresh_token' => (string)($data['refresh_token'] ?? ''),
+            'remark' => (string)($data['remark'] ?? ''),
+        ];
+    }
+    if (array_key_exists('remark', $data)) {
+        $parsed['remark'] = trim((string)$data['remark']);
+    }
+    $mailGroup = account_group_from_email((string)$parsed['email']);
+    $sel = $db->prepare("SELECT id FROM accounts WHERE email = ?");
+    $sel->execute([$parsed['email']]);
+    $old = $sel->fetch();
+    if ($old) {
+        $stmt = $db->prepare("UPDATE accounts SET password=?, client_id=?, refresh_token=?, remark=?, status='unknown', last_error=NULL, consecutive_fail=0, mail_group=? WHERE id=?");
+        $stmt->execute([$parsed['password'], $parsed['client_id'], $parsed['refresh_token'], $parsed['remark'], $mailGroup, $old['id']]);
+        api_ok(['id' => (int)$old['id'], 'updated' => true, 'mail_group' => $mailGroup]);
+    }
+    $stmt = $db->prepare("INSERT INTO accounts (email, password, client_id, refresh_token, remark, status, mail_group) VALUES (?,?,?,?,?, 'unknown', ?)");
+    $stmt->execute([$parsed['email'], $parsed['password'], $parsed['client_id'], $parsed['refresh_token'], $parsed['remark'], $mailGroup]);
+    api_ok(['id' => (int)$db->lastInsertId(), 'updated' => false, 'mail_group' => $mailGroup]);
+}
+
+// ==================== PUT/PATCH /api/v1/accounts/{id} ====================
+function api_account_update(PDO $db, array $params, array $query): void {
+    $id = (int)($params['id'] ?? 0);
+    $stmt = $db->prepare("SELECT * FROM accounts WHERE id=?");
+    $stmt->execute([$id]);
+    $acc = $stmt->fetch();
+    if (!$acc) api_response(404, '账号不存在');
+
+    $data = array_merge($query, api_json_input());
+    $updates = [];
+    $binds = [];
+    $credChanged = false;
+
+    if (array_key_exists('email', $data)) {
+        $email = trim((string)$data['email']);
+        if ($email === '' || !str_contains($email, '@')) api_response(400, 'email 格式无效');
+        $updates[] = "email=?";
+        $binds[] = $email;
+        $credChanged = true;
+        if (!array_key_exists('mail_group', $data)) {
+            $updates[] = "mail_group=?";
+            $binds[] = account_group_from_email($email);
+        }
+    }
+    foreach (['password', 'client_id', 'refresh_token', 'remark'] as $f) {
+        if (array_key_exists($f, $data)) {
+            $updates[] = "$f=?";
+            $binds[] = (string)$data[$f];
+            if ($f !== 'remark') $credChanged = true;
+        }
+    }
+    if (array_key_exists('status', $data)) {
+        $status = strtolower(trim((string)$data['status']));
+        if (!in_array($status, ['live', 'dead', 'unknown'], true)) api_response(400, 'status 只能是 live/dead/unknown');
+        $updates[] = "status=?";
+        $binds[] = $status;
+        $credChanged = true;
+    }
+    if (array_key_exists('mail_group', $data)) {
+        $mg = strtolower(trim((string)$data['mail_group']));
+        if (!in_array($mg, account_group_values(), true)) api_response(400, 'mail_group 只能是 hotmail/outlook/other');
+        $updates[] = "mail_group=?";
+        $binds[] = $mg;
+    }
+    if (!$updates) api_response(400, '没有需要更新的字段');
+    if ($credChanged) $updates[] = "consecutive_fail=0";
+    $binds[] = $id;
+    $sql = "UPDATE accounts SET " . implode(', ', $updates) . " WHERE id=?";
+    $db->prepare($sql)->execute($binds);
+
+    $stmt = $db->prepare("SELECT * FROM accounts WHERE id=?");
+    $stmt->execute([$id]);
+    api_ok(api_account_public($stmt->fetch() ?: []));
+}
+
+// ==================== DELETE /api/v1/accounts/{id} ====================
+function api_account_delete(PDO $db, array $params, array $query): void {
+    $id = (int)($params['id'] ?? 0);
+    $stmt = $db->prepare("DELETE FROM accounts WHERE id=?");
+    $stmt->execute([$id]);
+    if ($stmt->rowCount() === 0) api_response(404, '账号不存在');
+    api_ok(['deleted' => 1, 'id' => $id]);
+}
+
+// ==================== POST /api/v1/accounts/delete ====================
+function api_accounts_delete_batch(PDO $db, array $params, array $query): void {
+    $data = array_merge($query, api_json_input());
+    $scope = (string)($data['scope'] ?? 'selected');
+    $group = account_group_normalize($data['group'] ?? 'all');
+    $q = trim((string)($data['search'] ?? ($data['q'] ?? '')));
+    $ids = $data['ids'] ?? [];
+    if (is_string($ids)) $ids = json_decode($ids, true) ?: [];
+
+    if (in_array($scope, ['all', 'live', 'dead', 'unknown'], true)) {
+        $status = $scope === 'all' ? 'all' : $scope;
+        $clause = accounts_filter_clause(['status' => $status, 'group' => $group, 'q' => $q]);
+        $st = $db->prepare("DELETE FROM accounts {$clause['sql']}");
+        $st->execute($clause['params']);
+        api_ok(['deleted' => $st->rowCount(), 'scope' => $scope, 'group' => $group]);
+    }
+    if (!is_array($ids) || !$ids) api_response(400, '请提供 ids，或 scope=all/live/dead/unknown');
+    $ids = array_values(array_unique(array_map('intval', $ids)));
+    $stmt = $db->prepare("DELETE FROM accounts WHERE id=?");
+    $n = 0;
+    foreach ($ids as $id) {
+        $stmt->execute([$id]);
+        $n += $stmt->rowCount();
+    }
+    api_ok(['deleted' => $n, 'scope' => 'selected']);
+}
+
+// ==================== POST /api/v1/accounts/import ====================
+function api_accounts_import(PDO $db, array $params, array $query): void {
+    $raw = api_raw_body();
+    $decoded = $raw !== '' ? json_decode($raw, true) : null;
+    $input = array_merge($query, is_array($decoded) && !array_is_list($decoded) ? $decoded : []);
+    $lineOffset = max(0, (int)($input['line_offset'] ?? 0));
+
+    $items = null;
+    if (is_array($decoded) && isset($decoded['accounts']) && is_array($decoded['accounts'])) {
+        $items = $decoded['accounts'];
+    } elseif (is_array($decoded) && array_is_list($decoded)) {
+        $items = $decoded;
+    } elseif (isset($input['text'])) {
+        $lines = preg_split('/\r\n|\r|\n/', (string)$input['text']);
+        while ($lines && trim((string)end($lines)) === '') array_pop($lines);
+        $items = $lines;
+    } elseif ($raw !== '' && !is_array($decoded)) {
+        $lines = preg_split('/\r\n|\r|\n/', $raw);
+        while ($lines && trim((string)end($lines)) === '') array_pop($lines);
+        $items = $lines;
+    }
+    if ($items === null) api_response(400, '请提供 text（按行文本）、accounts 数组，或直接 POST 文本行');
+
+    if ($raw !== '' && strlen($raw) > 32 * 1024 * 1024) {
+        api_response(400, '单次请求过大（>32MB），请分块导入');
+    }
+    try {
+        $res = import_account_batch($db, $items, $lineOffset);
+    } catch (Throwable $e) {
+        api_response(500, '导入异常: ' . $e->getMessage());
+    }
+    api_ok($res);
+}
+
+// ==================== POST /api/v1/accounts/remark ====================
+function api_accounts_remark(PDO $db, array $params, array $query): void {
+    $input = array_merge($query, api_json_input());
+    $ids = $input['ids'] ?? [];
+    if (is_string($ids)) $ids = json_decode($ids, true) ?: [];
+    $scope = (string)($input['scope'] ?? 'selected');
+    $mode = (string)($input['mode'] ?? 'set');
+    $remark = (string)($input['remark'] ?? '');
+    if (!in_array($mode, ['set', 'append', 'clear'], true)) api_response(400, 'mode 只能是 set/append/clear');
+
+    if (in_array($scope, ['all', 'live', 'dead', 'unknown'], true)) {
+        $group = account_group_normalize($input['group'] ?? 'all');
+        $status = $scope === 'all' ? 'all' : $scope;
+        $clause = accounts_filter_clause(['status' => $status, 'group' => $group, 'q' => trim((string)($input['search'] ?? ''))]);
+        $st = $db->prepare("SELECT id FROM accounts {$clause['sql']}");
+        $st->execute($clause['params']);
+        $ids = array_column($st->fetchAll(), 'id');
+    }
+    if (!is_array($ids) || !$ids) api_response(400, '未选择账号');
+    $ids = array_values(array_unique(array_map('intval', $ids)));
+
+    $n = 0;
+    if ($mode === 'clear') {
+        $stmt = $db->prepare("UPDATE accounts SET remark='' WHERE id=?");
+        foreach ($ids as $id) { $stmt->execute([$id]); $n += $stmt->rowCount(); }
+    } elseif ($mode === 'append') {
+        $sel = $db->prepare("SELECT remark FROM accounts WHERE id=?");
+        $upd = $db->prepare("UPDATE accounts SET remark=? WHERE id=?");
+        foreach ($ids as $id) {
+            $sel->execute([$id]);
+            $old = (string)($sel->fetchColumn() ?: '');
+            $next = trim($old === '' ? $remark : ($old . ' | ' . $remark));
+            $upd->execute([$next, $id]);
+            $n += $upd->rowCount();
+        }
+    } else {
+        $stmt = $db->prepare("UPDATE accounts SET remark=? WHERE id=?");
+        foreach ($ids as $id) { $stmt->execute([$remark, $id]); $n += $stmt->rowCount(); }
+    }
+    api_ok(['updated' => $n, 'mode' => $mode, 'scope' => $scope, 'count' => count($ids)]);
+}
+
+// ==================== POST /api/v1/accounts/check ====================
+function api_accounts_check(PDO $db, array $params, array $query): void {
+    $input = array_merge($query, api_json_input());
+    $ids = $input['ids'] ?? [];
+    if (is_string($ids)) $ids = json_decode($ids, true) ?: [];
+    if (!is_array($ids)) $ids = [];
+    $ids = array_values(array_unique(array_map('intval', $ids)));
+
+    $maxBatch = setting_int('api_check_batch_max', 20);
+    if (count($ids) > $maxBatch) api_response(400, "单次验活最多 {$maxBatch} 个账号，批量请使用 /api/v1/jobs");
+    if (!$ids) api_response(400, '请提供 ids 数组');
+
+    $placeholders = implode(',', array_fill(0, count($ids), '?'));
+    $stmt = $db->prepare("SELECT * FROM accounts WHERE id IN ($placeholders)");
+    $stmt->execute($ids);
+    $rows = $stmt->fetchAll();
+    if (!$rows) api_response(404, '未找到匹配的账号');
+
+    $byId = [];
+    foreach ($rows as $r) $byId[(int)$r['id']] = $r;
+    $ordered = [];
+    foreach ($ids as $id) if (isset($byId[$id])) $ordered[] = $byId[$id];
+
+    $opts = [];
+    if (array_key_exists('imap_probe', $input)) $opts['force_imap'] = api_bool_val($input['imap_probe']);
+    if (array_key_exists('update_token', $input)) $opts['force_update_token'] = api_bool_val($input['update_token']);
+    $rawResults = check_accounts_parallel($db, $ordered, $opts);
+
+    $results = [];
+    $live = 0; $dead = 0; $unknown = 0;
+    foreach ($rawResults as $r) {
+        $st = $r['status'] ?? 'dead';
+        if ($st === 'live') $live++;
+        elseif ($st === 'unknown') $unknown++;
+        else $dead++;
+        $results[] = [
+            'id' => $r['id'],
+            'email' => $r['email'],
+            'status' => $st,
+            'error' => $r['error'] ?? null,
+            'stage' => $r['stage'] ?? null,
+        ];
+    }
+    api_ok([
+        'total' => count($ordered),
+        'live' => $live,
+        'dead' => $dead,
+        'unknown' => $unknown,
+        'results' => $results,
+    ]);
+}
+
+// ==================== POST /api/v1/accounts/refresh-token ====================
+function api_accounts_refresh_tokens(PDO $db, array $params, array $query): void {
+    $input = array_merge($query, api_json_input());
+    $ids = $input['ids'] ?? [];
+    if (is_string($ids)) $ids = json_decode($ids, true) ?: [];
+    if (!is_array($ids)) $ids = [];
+
+    if (!$ids) {
+        $scope = strtolower(trim((string)($input['scope'] ?? '')));
+        $status = strtolower(trim((string)($input['status'] ?? '')));
+        $group = account_group_normalize($input['group'] ?? 'all');
+        if ($scope !== 'all' && $status === '' && $group === 'all') {
+            api_response(400, '请提供 ids，或提供 scope=all / status / group 过滤条件');
+        }
+        $clause = accounts_filter_clause([
+            'status' => $scope === 'all' ? 'all' : ($status !== '' ? $status : 'all'),
+            'group' => $group,
+            'q' => trim((string)($input['search'] ?? ($input['q'] ?? ''))),
+        ]);
+        $st = $db->prepare("SELECT id FROM accounts {$clause['sql']} ORDER BY CASE WHEN last_token_refresh_at IS NULL OR last_token_refresh_at='' THEN 0 ELSE 1 END, last_token_refresh_at ASC, id ASC");
+        $st->execute($clause['params']);
+        $ids = array_column($st->fetchAll(), 'id');
+    }
+    $ids = array_values(array_unique(array_map('intval', $ids)));
+    if (!$ids) api_response(400, '没有符合条件的账号');
+    $maxBatch = setting_int('api_check_batch_max', 20);
+    if (count($ids) > $maxBatch) api_response(400, "单次同步刷新最多 {$maxBatch} 个账号，批量请使用 /api/v1/jobs (mode=refresh)");
+
+    $placeholders = implode(',', array_fill(0, count($ids), '?'));
+    $stmt = $db->prepare("SELECT * FROM accounts WHERE id IN ($placeholders)");
+    $stmt->execute($ids);
+    $rows = $stmt->fetchAll();
+    if (!$rows) api_response(404, '未找到匹配的账号');
+    $byId = [];
+    foreach ($rows as $r) $byId[(int)$r['id']] = $r;
+    $ordered = [];
+    foreach ($ids as $id) if (isset($byId[$id])) $ordered[] = $byId[$id];
+
+    $now = date('Y-m-d H:i:s');
+    $success = 0; $fail = 0; $updated = 0; $results = [];
+    foreach ($ordered as $acc) {
+        $id = (int)$acc['id'];
+        if (empty($acc['client_id']) || empty($acc['refresh_token'])) {
+            $fail++;
+            $results[] = ['id' => $id, 'email' => $acc['email'], 'ok' => false, 'error' => '缺少 client_id 或 refresh_token'];
+            continue;
+        }
+        $tok = refresh_access_token((string)$acc['client_id'], (string)$acc['refresh_token']);
+        if (!$tok['ok']) {
+            $fail++;
+            $db->prepare("UPDATE accounts SET last_token_refresh_at=? WHERE id=?")->execute([$now, $id]);
+            $results[] = ['id' => $id, 'email' => $acc['email'], 'ok' => false, 'error' => $tok['error'] ?? 'token 刷新失败'];
+            continue;
+        }
+        $success++;
+        $newRt = (string)($tok['refresh_token'] ?? '');
+        $didUpdate = false;
+        if ($newRt !== '' && $newRt !== (string)$acc['refresh_token']) {
+            $db->prepare("UPDATE accounts SET refresh_token=?, last_token_refresh_at=? WHERE id=?")->execute([$newRt, $now, $id]);
+            $didUpdate = true;
+            $updated++;
+        } else {
+            $db->prepare("UPDATE accounts SET last_token_refresh_at=? WHERE id=?")->execute([$now, $id]);
+        }
+        $results[] = ['id' => $id, 'email' => $acc['email'], 'ok' => true, 'refresh_token_updated' => $didUpdate];
+    }
+    api_ok([
+        'total' => count($ordered),
+        'success' => $success,
+        'failed' => $fail,
+        'updated' => $updated,
+        'results' => $results,
+    ]);
+}
+
+// ==================== 邮件拉取辅助 ====================
+function api_fetch_account_mails(PDO $db, array $acc, string $folder, int $limit, array $opts = []): array {
+    $id = (int)$acc['id'];
+    $email = (string)$acc['email'];
+    $now = date('Y-m-d H:i:s');
+    $includeBody = !empty($opts['include_body']);
+    $keyword = trim((string)($opts['keyword'] ?? ''));
+    $codeOpts = is_array($opts['code_opts'] ?? null) ? $opts['code_opts'] : [];
+
+    $tok = refresh_access_token((string)$acc['client_id'], (string)$acc['refresh_token']);
+    if (!$tok['ok']) {
+        $db->prepare("UPDATE accounts SET status='dead', last_check_at=?, last_error=? WHERE id=?")
+            ->execute([$now, $tok['error'] ?? 'token失效', $id]);
+        return ['ok' => false, 'error' => "账号 {$email} Token 失效: " . ($tok['error'] ?? 'unknown')];
+    }
+    if (!empty($tok['refresh_token']) && $tok['refresh_token'] !== ($acc['refresh_token'] ?? '')) {
+        $db->prepare("UPDATE accounts SET refresh_token=? WHERE id=?")->execute([$tok['refresh_token'], $id]);
+    }
+    $db->prepare("UPDATE accounts SET status='live', last_check_at=?, last_error=NULL, consecutive_fail=0, last_token_refresh_at=? WHERE id=?")
+        ->execute([$now, $now, $id]);
+
+    $folders = $folder === 'all' ? ['INBOX', 'Junk'] : [strcasecmp($folder, 'Junk') === 0 ? 'Junk' : 'INBOX'];
+    $allMails = [];
+    $lastError = '';
+
+    foreach ($folders as $f) {
+        $r = fetch_recent_mails($email, $tok['access_token'], $limit, $f);
+        if (!$r['ok']) {
+            $lastError = $r['error'] ?? '收件失败';
+            continue;
+        }
+        if (empty($r['messages'])) continue;
+        foreach ($r['messages'] as $m) {
+            $subject = $m['subject'] ?? '';
+            $from = $m['from'] ?? '';
+            $body = $m['body'] ?? '';
+            if ($keyword !== '') {
+                $hay = $subject . "\n" . $from . "\n" . $body;
+                if (mb_stripos($hay, $keyword) === false) continue;
+            }
+            $extracted = extract_codes($subject . "\n" . $body, $codeOpts);
+            $mail = [
+                'message_id' => $m['message_id'] ?? '',
+                'subject' => $subject,
+                'from' => $from,
+                'date' => $m['date'] ?? '',
+                'folder' => $f,
+                'codes' => $extracted['codes'],
+                'links' => $extracted['links'],
+            ];
+            if ($includeBody) $mail['body'] = $body;
+            $allMails[] = $mail;
+        }
+    }
+    if (!$allMails && $lastError !== '' && $folder !== 'all') {
+        return ['ok' => false, 'error' => $lastError];
     }
 
-    api_ok([
-        'id' => (int)$acc['id'],
-        'email' => $acc['email'],
-        'remark' => $acc['remark'] ?? '',
-        'status' => $acc['status'] ?? 'unknown',
-        'mail_group' => $acc['mail_group'] ?? 'other',
-        'has_password' => (int)($acc['has_password'] ?? 0),
-        'has_token' => (int)($acc['has_token'] ?? 0),
-        'last_check_at' => $acc['last_check_at'],
-        'last_error' => $acc['last_error'],
-        'created_at' => $acc['created_at'],
-    ]);
+    usort($allMails, fn($a, $b) => strcmp($b['date'] ?? '', $a['date'] ?? ''));
+
+    return [
+        'ok' => true,
+        'data' => [
+            'email' => $email,
+            'id' => $id,
+            'mails' => $allMails,
+            'mail_count' => count($allMails),
+        ],
+    ];
 }
 
 // ==================== GET /api/v1/accounts/{id}/mails ====================
 function api_accounts_mails(PDO $db, array $params, array $query): void {
     $id = (int)($params['id'] ?? 0);
-    $folder = trim((string)($query['folder'] ?? 'all'));
-    $limit = min(setting_int('api_mail_limit_max', 30), max(1, (int)($query['limit'] ?? 20)));
-
     $stmt = $db->prepare("SELECT * FROM accounts WHERE id=?");
     $stmt->execute([$id]);
     $acc = $stmt->fetch();
     if (!$acc) api_response(404, '账号不存在');
     if (($acc['status'] ?? '') !== 'live') api_response(400, '账号状态非 Live，请先验活');
 
-    $accData = api_refresh_and_get_mails($db, $acc, $folder, $limit);
-    api_ok($accData);
+    $folder = trim((string)($query['folder'] ?? 'all'));
+    $limit = min(setting_int('api_mail_limit_max', 30), max(1, (int)($query['limit'] ?? 20)));
+    $opts = [
+        'include_body' => api_bool_val($query['include_body'] ?? null, false),
+        'keyword' => trim((string)($query['keyword'] ?? ($query['search'] ?? ''))),
+        'code_opts' => api_code_opts_from($query),
+    ];
+    $res = api_fetch_account_mails($db, $acc, $folder, $limit, $opts);
+    if (!$res['ok']) api_response(400, $res['error']);
+    api_ok($res['data']);
 }
 
 // ==================== GET /api/v1/accounts/{id}/code ====================
 function api_accounts_code(PDO $db, array $params, array $query): void {
     $id = (int)($params['id'] ?? 0);
     $folder = trim((string)($query['folder'] ?? 'all'));
-
     $stmt = $db->prepare("SELECT * FROM accounts WHERE id=?");
     $stmt->execute([$id]);
     $acc = $stmt->fetch();
     if (!$acc) api_response(404, '账号不存在');
-    if (($acc['status'] ?? '') !== 'live') api_response(400, '账号状态非 Live，请先验活');
+    if (($acc['status'] ?? '') !== 'live' && !api_bool_val($query['force'] ?? null)) api_response(400, '账号状态非 Live，请先验活');
 
     $limit = min(setting_int('api_mail_limit_max', 30), max(1, (int)($query['limit'] ?? 20)));
-    $accData = api_refresh_and_get_mails($db, $acc, $folder, $limit);
+    $res = api_fetch_account_mails($db, $acc, $folder, $limit, [
+        'include_body' => false,
+        'keyword' => trim((string)($query['keyword'] ?? ($query['search'] ?? ''))),
+        'code_opts' => api_code_opts_from($query),
+    ]);
+    if (!$res['ok']) api_response(400, $res['error']);
 
-    // 从所有邮件中提取验证码
     $allCodes = [];
     $extractedFrom = [];
-    foreach (($accData['mails'] ?? []) as $mail) {
-        $codes = extract_codes($mail['subject'] ?? '' . ' ' . ($mail['body'] ?? ''));
+    foreach (($res['data']['mails'] ?? []) as $mail) {
+        $codes = $mail['codes'] ?? [];
         if ($codes) {
             $allCodes = array_merge($allCodes, $codes);
             $extractedFrom[] = [
@@ -384,17 +868,16 @@ function api_accounts_code(PDO $db, array $params, array $query): void {
     $allCodes = array_values(array_unique($allCodes));
 
     api_ok([
-        'email' => $accData['email'],
+        'email' => $res['data']['email'],
         'codes' => $allCodes,
         'codes_count' => count($allCodes),
         'extracted_from' => $extractedFrom,
-        'mails_checked' => count($accData['mails'] ?? []),
+        'mails_checked' => count($res['data']['mails'] ?? []),
     ]);
 }
 
 // ==================== GET /api/v1/code (批量取码) ====================
 function api_code(PDO $db, array $params, array $query): void {
-    // 支持 email (精准匹配) 或 domain (域名模糊匹配) 或 account_id
     $email = trim((string)($query['email'] ?? ''));
     $domain = trim((string)($query['domain'] ?? ''));
     $accountId = (int)($query['account_id'] ?? 0);
@@ -402,11 +885,10 @@ function api_code(PDO $db, array $params, array $query): void {
     $folder = trim((string)($query['folder'] ?? 'all'));
     $limit = min(setting_int('api_mail_limit_max', 30), max(1, (int)($query['limit'] ?? 20)));
     $maxAccounts = min(20, max(1, (int)($query['max_accounts'] ?? 5)));
+    $codeOpts = api_code_opts_from($query);
 
-    // 构建查询
     $conditions = ["status = 'live'"];
     $bind = [];
-
     if ($accountId > 0) {
         $conditions[] = "id = ?";
         $bind[] = $accountId;
@@ -438,28 +920,28 @@ function api_code(PDO $db, array $params, array $query): void {
 
     $results = [];
     $allCodes = [];
-
     foreach ($accounts as $acc) {
-        $accData = api_refresh_and_get_mails($db, $acc, $folder, $limit);
-
+        $res = api_fetch_account_mails($db, $acc, $folder, $limit, [
+            'include_body' => false,
+            'keyword' => trim((string)($query['keyword'] ?? ($query['search'] ?? ''))),
+            'code_opts' => $codeOpts,
+        ]);
+        if (!$res['ok']) {
+            $results[] = ['email' => $acc['email'], 'codes' => [], 'mails_checked' => 0, 'error' => $res['error']];
+            continue;
+        }
         $codes = [];
-        foreach (($accData['mails'] ?? []) as $mail) {
-            $subjCodes = extract_codes(($mail['subject'] ?? '') . ' ' . ($mail['body'] ?? ''));
-            if ($subjCodes) {
-                $codes = array_merge($codes, $subjCodes);
-            }
+        foreach (($res['data']['mails'] ?? []) as $mail) {
+            if (!empty($mail['codes'])) $codes = array_merge($codes, $mail['codes']);
         }
         $codes = array_values(array_unique($codes));
-
-        $result = [
-            'email' => $accData['email'],
+        $results[] = [
+            'email' => $res['data']['email'],
             'codes' => $codes,
-            'mails_checked' => count($accData['mails'] ?? []),
+            'mails_checked' => count($res['data']['mails'] ?? []),
         ];
-        $results[] = $result;
         $allCodes = array_merge($allCodes, $codes);
     }
-
     $allCodes = array_values(array_unique($allCodes));
 
     api_ok([
@@ -469,102 +951,250 @@ function api_code(PDO $db, array $params, array $query): void {
     ]);
 }
 
-// ==================== POST /api/v1/accounts/check ====================
-function api_accounts_check(PDO $db, array $params, array $query): void {
-    if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
-        api_response(405, '仅支持 POST 请求');
+// ==================== GET /api/v1/mails (批量取信) ====================
+function api_mails_batch(PDO $db, array $params, array $query): void {
+    $email = trim((string)($query['email'] ?? ''));
+    $domain = trim((string)($query['domain'] ?? ''));
+    $accountId = (int)($query['account_id'] ?? 0);
+    $group = account_group_normalize($query['group'] ?? 'all');
+    $folder = trim((string)($query['folder'] ?? 'all'));
+    $limit = min(setting_int('api_mail_limit_max', 30), max(1, (int)($query['limit'] ?? 20)));
+    $maxAccounts = min(20, max(1, (int)($query['max_accounts'] ?? 5)));
+    $opts = [
+        'include_body' => api_bool_val($query['include_body'] ?? null, false),
+        'keyword' => trim((string)($query['keyword'] ?? ($query['search'] ?? ''))),
+        'code_opts' => api_code_opts_from($query),
+    ];
+
+    $conditions = ["status = 'live'"];
+    $bind = [];
+    if ($accountId > 0) {
+        $conditions[] = "id = ?";
+        $bind[] = $accountId;
+    } elseif ($email !== '') {
+        $conditions[] = "email = ?";
+        $bind[] = $email;
+    } elseif ($domain !== '') {
+        $domain = ltrim($domain, '@');
+        $conditions[] = "email LIKE ?";
+        $bind[] = '%@' . $domain;
+    } elseif ($group !== 'all') {
+        $conditions[] = "mail_group = ?";
+        $bind[] = $group;
     }
 
-    $input = json_decode(file_get_contents('php://input'), true) ?: [];
-    $ids = $input['ids'] ?? [];
-    if (!is_array($ids)) $ids = [];
-    $ids = array_values(array_unique(array_map('intval', $ids)));
-
-    $maxBatch = setting_int('api_check_batch_max', 20);
-    if (count($ids) > $maxBatch) {
-        api_response(400, "单次验活最多 {$maxBatch} 个账号");
-    }
-    if (!$ids) {
-        api_response(400, '请提供 ids 数组');
+    $sqlWhere = ' WHERE ' . implode(' AND ', $conditions);
+    $stmt = $db->prepare("SELECT * FROM accounts $sqlWhere ORDER BY last_check_at DESC LIMIT $maxAccounts");
+    $stmt->execute($bind);
+    $accounts = $stmt->fetchAll();
+    if (!$accounts) {
+        api_ok(['matched_accounts' => 0, 'results' => [], 'message' => '未找到符合条件的 Live 账号']);
     }
 
-    // 查询账号
-    $placeholders = implode(',', array_fill(0, count($ids), '?'));
-    $stmt = $db->prepare("SELECT * FROM accounts WHERE id IN ($placeholders)");
-    $stmt->execute($ids);
-    $rows = $stmt->fetchAll();
-
-    if (!$rows) {
-        api_response(404, '未找到匹配的账号');
-    }
-
-    // 逐个验活
     $results = [];
-    $live = 0;
-    $dead = 0;
-    foreach ($rows as $acc) {
-        $r = do_check_account($db, $acc);
+    foreach ($accounts as $acc) {
+        $res = api_fetch_account_mails($db, $acc, $folder, $limit, $opts);
+        if (!$res['ok']) {
+            $results[] = ['id' => (int)$acc['id'], 'email' => $acc['email'], 'mails' => [], 'mail_count' => 0, 'error' => $res['error']];
+            continue;
+        }
         $results[] = [
-            'id' => $r['id'],
-            'email' => $r['email'],
-            'status' => $r['status'],
-            'error' => $r['error'] ?? null,
-            'stage' => $r['stage'] ?? null,
+            'id' => $res['data']['id'],
+            'email' => $res['data']['email'],
+            'mails' => $res['data']['mails'],
+            'mail_count' => $res['data']['mail_count'],
         ];
-        if ($r['status'] === 'live') $live++;
-        else $dead++;
     }
-
     api_ok([
-        'total' => count($rows),
-        'live' => $live,
-        'dead' => $dead,
+        'matched_accounts' => count($accounts),
         'results' => $results,
     ]);
 }
 
-// ==================== 公共辅助函数 ====================
-function api_refresh_and_get_mails(PDO $db, array $acc, string $folder, int $limit): array {
-    $email = (string)$acc['email'];
+// ==================== GET /api/v1/export ====================
+function api_export(PDO $db, array $params, array $query): void {
+    $type = strtolower(trim((string)($query['type'] ?? 'all')));
+    if (!in_array($type, ['all', 'live', 'dead', 'unknown'], true)) api_response(400, 'type 只能是 all/live/dead/unknown');
+    $group = account_group_normalize($query['group'] ?? 'all');
+    $format = strtolower(trim((string)($query['format'] ?? 'txt')));
+    if (!in_array($format, ['txt', 'json'], true)) api_response(400, 'format 只能是 txt/json');
+    $q = trim((string)($query['search'] ?? ($query['q'] ?? '')));
+    $clause = accounts_filter_clause(['status' => $type, 'group' => $group, 'q' => $q]);
+    $st = $db->prepare("SELECT * FROM accounts {$clause['sql']} ORDER BY id");
+    $st->execute($clause['params']);
+    $rows = $st->fetchAll();
 
-    $tok = refresh_access_token((string)$acc['client_id'], (string)$acc['refresh_token']);
-    if (!$tok['ok']) {
-        $db->prepare("UPDATE accounts SET status='dead', last_check_at=?, last_error=? WHERE id=?")
-            ->execute([date('Y-m-d H:i:s'), $tok['error'] ?? 'token失效', (int)$acc['id']]);
-        api_response(400, "账号 {$email} Token 失效: " . ($tok['error'] ?? 'unknown'));
-    }
-
-    if (!empty($tok['refresh_token']) && $tok['refresh_token'] !== ($acc['refresh_token'] ?? '')) {
-        $db->prepare("UPDATE accounts SET refresh_token=? WHERE id=?")->execute([$tok['refresh_token'], (int)$acc['id']]);
-    }
-
-    $db->prepare("UPDATE accounts SET status='live', last_check_at=?, last_error=NULL WHERE id=?")
-        ->execute([date('Y-m-d H:i:s'), (int)$acc['id']]);
-
-    $folders = $folder === 'all' ? ['INBOX', 'Junk'] : [$folder === 'Junk' ? 'Junk' : 'INBOX'];
-    $allMails = [];
-
-    foreach ($folders as $f) {
-        $r = fetch_recent_mails($email, $tok['access_token'], $limit, $f);
-        if ($r['ok'] && !empty($r['messages'])) {
-            foreach ($r['messages'] as $m) {
-                $allMails[] = [
-                    'message_id' => $m['message_id'] ?? '',
-                    'subject' => $m['subject'] ?? '',
-                    'from' => $m['from'] ?? '',
-                    'date' => $m['date'] ?? '',
-                    'folder' => $f,
-                ];
-            }
+    if ($format === 'json') {
+        $accounts = [];
+        foreach ($rows as $r) {
+            $accounts[] = [
+                'id' => (int)$r['id'],
+                'email' => $r['email'],
+                'password' => $r['password'] ?? '',
+                'client_id' => $r['client_id'] ?? '',
+                'refresh_token' => $r['refresh_token'] ?? '',
+                'remark' => $r['remark'] ?? '',
+                'status' => $r['status'] ?? 'unknown',
+                'mail_group' => $r['mail_group'] ?? 'other',
+            ];
         }
+        api_ok(['format' => 'json', 'count' => count($accounts), 'accounts' => $accounts]);
     }
 
-    usort($allMails, fn($a, $b) => strcmp($b['date'] ?? '', $a['date'] ?? ''));
+    $delim = (string)setting_get_fresh('export_delimiter', '----');
+    if ($delim === '') $delim = '----';
+    $lines = [];
+    foreach ($rows as $r) {
+        $lines[] = implode($delim, [
+            $r['email'],
+            $r['password'] ?? '',
+            $r['client_id'] ?? '',
+            $r['refresh_token'] ?? '',
+        ]);
+    }
+    api_ok([
+        'format' => 'txt',
+        'count' => count($lines),
+        'content' => implode("\r\n", $lines),
+    ]);
+}
 
-    return [
-        'email' => $email,
-        'id' => (int)$acc['id'],
-        'mails' => $allMails,
-        'mail_count' => count($allMails),
+// ==================== GET /api/v1/settings & POST/PATCH ====================
+function api_settings_get(PDO $db, array $params, array $query): void {
+    api_ok(api_settings_public($db));
+}
+
+function api_settings_save(PDO $db, array $params, array $query): void {
+    $input = api_json_input();
+    if (!$input) $input = $_POST;
+    if (!$input) api_response(400, '请提供要修改的设置 JSON');
+
+    $schema = settings_schema();
+    $unknown = [];
+    $payload = [];
+    foreach ($input as $key => $value) {
+        if (!isset($schema[$key])) {
+            $unknown[] = $key;
+            continue;
+        }
+        if (($schema[$key]['type'] ?? '') === 'password' && $value === '********') {
+            continue;
+        }
+        $payload[$key] = $value;
+    }
+    if ($unknown) api_response(400, '未知设置项: ' . implode(', ', $unknown));
+    if (!$payload) api_response(400, '没有需要修改的设置');
+
+    $result = settings_save($db, $payload);
+    if (!$result['ok']) {
+        api_response(400, '设置校验失败', ['errors' => $result['errors'] ?? []]);
+    }
+    api_ok([
+        'saved' => array_keys($result['saved'] ?? []),
+        'settings' => api_settings_public($db)['settings'],
+    ]);
+}
+
+// ==================== POST /api/v1/groups/reclassify ====================
+function api_groups_reclassify(PDO $db, array $params, array $query): void {
+    try {
+        $res = accounts_reclassify_mail_groups($db, 1000);
+        api_ok(['updated' => $res['updated'], 'total' => $res['total']]);
+    } catch (Throwable $e) {
+        api_response(500, '重算分组失败: ' . $e->getMessage());
+    }
+}
+
+// ==================== 定时任务状态 / 手动触发 ====================
+function api_scheduler_status(PDO $db, array $params, array $query): void {
+    api_ok(scheduler_get_status($db));
+}
+
+function api_scheduler_run(PDO $db, array $params, array $query): void {
+    $input = array_merge($query, api_json_input());
+    $task = (string)($input['task'] ?? '');
+    if ($task === 'token_refresh') {
+        $res = scheduler_token_refresh_run($db);
+    } elseif ($task === 'auto_check') {
+        $res = scheduler_auto_check_run($db);
+    } else {
+        api_response(400, 'task 必须为 token_refresh 或 auto_check');
+    }
+    if (empty($res['ok'])) api_response(409, (string)($res['error'] ?? '执行失败'), $res);
+    api_ok($res);
+}
+
+// ==================== 后台任务接口 ====================
+function api_jobs_start(PDO $db, array $params, array $query): void {
+    $input = array_merge($query, api_json_input());
+    $ids = $input['ids'] ?? null;
+    if (is_string($ids)) $ids = json_decode($ids, true);
+    $scope = (string)($input['scope'] ?? 'ids');
+    $group = account_group_normalize($input['group'] ?? 'all');
+
+    if (is_array($ids) && $ids) {
+        $idList = array_map('intval', $ids);
+    } else {
+        $scope = strtolower(trim($scope));
+        if ($scope === '' || $scope === 'ids') api_response(400, '请提供 ids 或 scope（all/live/dead/unknown）');
+        $status = in_array($scope, ['live', 'dead', 'unknown'], true) ? $scope : 'all';
+        $clause = accounts_filter_clause(['status' => $status, 'group' => $group, 'q' => trim((string)($input['search'] ?? ($input['q'] ?? '')))]);
+        $st = $db->prepare("SELECT id FROM accounts {$clause['sql']} ORDER BY id ASC");
+        $st->execute($clause['params']);
+        $idList = array_map('intval', array_column($st->fetchAll(), 'id'));
+    }
+    if (!$idList) api_response(400, '没有符合条件的账号');
+
+    $mode = (string)($input['mode'] ?? 'check');
+    if (!in_array($mode, ['check', 'refresh'], true)) api_response(400, 'mode 只能是 check 或 refresh');
+    $opts = [
+        'concurrency' => isset($input['concurrency']) ? (int)$input['concurrency'] : setting_int('check_concurrency', 20),
+        'mode' => $mode,
     ];
+    if (array_key_exists('imap_probe', $input)) $opts['imap_probe'] = api_bool_val($input['imap_probe']);
+    if (array_key_exists('update_token', $input)) $opts['update_token'] = api_bool_val($input['update_token']);
+    if ($mode === 'refresh') {
+        $opts['imap_probe'] = false;
+        $opts['update_token'] = true;
+    }
+    $res = job_start_check($db, $idList, $opts);
+    if (empty($res['ok'])) {
+        api_response(409, (string)($res['error'] ?? '任务启动失败'), [
+            'job' => $res['job'] ?? null,
+        ]);
+    }
+    api_ok(['job_id' => $res['job_id'] ?? null, 'job' => $res['job'] ?? null]);
+}
+
+function api_jobs_list(PDO $db, array $params, array $query): void {
+    $limit = max(1, min(50, (int)($query['limit'] ?? 15)));
+    api_ok(['jobs' => job_list_recent($limit)]);
+}
+
+function api_jobs_get(PDO $db, array $params, array $query): void {
+    $id = (string)($params['id'] ?? '');
+    if ($id === 'active' || $id === 'current') {
+        $active = job_find_active();
+        api_ok(['job' => $active ? job_public_view($active) : null, 'active' => $active !== null]);
+    }
+    $job = job_read($id);
+    if (!$job) api_response(404, '任务不存在');
+    api_ok([
+        'job' => job_public_view($job),
+        'active' => in_array($job['status'] ?? '', ['queued', 'running', 'cancelling'], true),
+    ]);
+}
+
+function api_jobs_cancel(PDO $db, array $params, array $query): void {
+    $id = (string)($params['id'] ?? '');
+    if ($id === 'active' || $id === 'current') {
+        $active = job_find_active();
+        $id = $active['id'] ?? '';
+    }
+    if ($id === '') api_response(404, '没有运行中的任务');
+    $job = job_read($id);
+    if (!$job) api_response(404, '任务不存在');
+    $res = job_request_cancel($id);
+    if (empty($res['ok'])) api_response(400, (string)($res['error'] ?? '取消失败'));
+    api_ok($res['job'] ?? null);
 }

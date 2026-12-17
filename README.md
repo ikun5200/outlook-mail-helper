@@ -16,6 +16,9 @@
 - HTTP / SOCKS5 代理（OAuth + IMAP 全链路）
 - 收件箱 / 垃圾箱 / 合并视图，验证码与链接提取
 - 设置页全量可配：并发、超时、IMAP 主机、OAuth scope、验证码规则等
+- **定时任务**（独立 scheduler 容器，默认关闭）：定时刷新 token（仅写回 refresh_token）、自动检测账号状态、连续失败阈值、可选自动删除 Dead 账号、TG 汇总
+- **全量管理外部 API**：账号增删改/导入导出、批量验活/刷新令牌、后台任务管理、设置读取修改（敏感字段脱敏）、批量取码取信
+- 首页导航栏内置 GitHub 入口与版本号
 - Windows 双击 exe / Linux 命令行启动
 
 ---
@@ -32,7 +35,7 @@ docker run -d \
   ghcr.io/ikun5200/outlook-mail-helper:latest
 ```
 
-或使用 docker-compose：
+或使用 docker-compose（推荐，会同时启动 Web 服务与 scheduler 定时任务容器）：
 
 ```bash
 # 克隆仓库（或下载 docker-compose.yml）
@@ -40,6 +43,8 @@ git clone https://github.com/ikun5200/outlook-mail-helper.git
 cd outlook-mail-helper
 docker compose up -d
 ```
+
+> 单容器 `docker run` 只包含 Web 服务；需要定时刷新令牌/自动检测状态时请使用 docker compose，它会额外运行 `outlook-mail-helper-scheduler` 容器。定时任务默认全部关闭，可在后台「设置 -> 定时任务」中开启。
 
 浏览器打开 `http://127.0.0.1:17891`，默认账号 `admin` / `admin123`（首次登录强制改密）。
 
@@ -104,13 +109,16 @@ user2@hotmail.com----密码----client_id----refresh_token
 ## 开发
 
 ```text
-app/                 PHP 应用
-  api.php            HTTP API
-  check_engine.php   curl_multi 验活引擎
-  job_store.php      后台任务状态
-  cli/check_worker.php
-  dashboard.php      前端
-launcher/            Go 启动器源码（编译 exe / linux 二进制）
+app/                    PHP 应用
+  api.php               HTTP API
+  api_external.php      外部管理 API (/api/v1)
+  check_engine.php      curl_multi 验活引擎
+  job_store.php         后台任务状态
+  scheduler_lib.php     定时任务库（令牌刷新 / 自动检测）
+  cli/check_worker.php  后台任务 worker
+  cli/scheduler.php     常驻定时调度器（scheduler 容器）
+  dashboard.php         前端
+launcher/               Go 启动器源码（编译 exe / linux 二进制）
 ```
 
 编译启动器：

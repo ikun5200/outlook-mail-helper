@@ -26,7 +26,7 @@ GET /api/v1/ping?api_key=your_api_key_here
 
 ## 速率限制
 
-默认每分钟 **60** 次请求（可在后台设置中调整）。超限返回 `429`。
+默认每分钟 **60** 次请求（可在后台设置中调整）。超限返回 code `429`。
 
 ---
 
@@ -45,9 +45,12 @@ GET /api/v1/ping?api_key=your_api_key_here
 | 0    | 成功 |
 | 400  | 参数错误 |
 | 401  | 认证失败 |
-| 404  | 资源不存在 |
+| 404  | 接口/资源不存在 |
+| 409  | 冲突（已有任务运行 / 调度器忙） |
 | 429  | 频率限制 |
 | 500  | 服务错误 |
+
+> 本项目 API 错误统一返回 JSON 中的 `code` 字段（HTTP 状态码通常为 200，路由不存在等个别情况仍按约定返回）。
 
 ---
 
@@ -69,6 +72,7 @@ GET /api/v1/ping
     "version": "1.0.5",
     "service": "Outlook Mail Helper API",
     "time": "2025-06-15 12:00:00",
+    "uptime": 1,
     "accounts": { "total": 500, "live": 420, "dead": 80 }
   }
 }
@@ -112,7 +116,7 @@ GET /api/v1/accounts
 |------|------|------|------|
 | status | string | 否 | 状态筛选：all / live / dead / unknown，默认 all |
 | group | string | 否 | 邮箱分组：all / hotmail / outlook / other，默认 all |
-| search | string | 否 | 邮箱关键词搜索 |
+| search / q | string | 否 | 邮箱/备注关键词搜索 |
 | page | int | 否 | 页码，默认 1 |
 | page_size | int | 否 | 每页条数，1~300，默认 50 |
 
@@ -125,7 +129,7 @@ GET /api/v1/accounts
   "data": {
     "page": 1,
     "page_size": 50,
-    "total": 500,
+    "total": 1,
     "items": [
       {
         "id": 1,
@@ -137,6 +141,8 @@ GET /api/v1/accounts
         "has_token": true,
         "last_check_at": "2025-06-15 11:30:00",
         "last_error": null,
+        "consecutive_fail": 0,
+        "last_token_refresh_at": "2025-06-15 11:30:00",
         "created_at": "2025-06-01 08:00:00"
       }
     ]
@@ -146,95 +152,170 @@ GET /api/v1/accounts
 
 ---
 
-### 4. 单账号详情
+### 4. 账号创建 / 更新 / 删除
+
+#### 4.1 创建或按邮箱更新单条账号
+
+```
+POST /api/v1/accounts
+```
+
+请求体（JSON）支持两种方式：
+
+```json
+{
+  "raw": "user@outlook.com----密码----client_id----refresh_token",
+  "remark": "可选备注"
+}
+```
+
+或分字段：
+
+```json
+{
+  "email": "user@outlook.com",
+  "password": "密码",
+  "client_id": "client_id",
+  "refresh_token": "refresh_token",
+  "remark": "备注"
+}
+```
+
+同邮箱已存在时会更新凭证并把状态重置为 `unknown`。返回：
+
+```json
+{
+  "code": 0,
+  "message": "success",
+  "data": { "id": 1, "updated": false, "mail_group": "outlook" }
+}
+```
+
+#### 4.2 单账号详情
 
 ```
 GET /api/v1/accounts/{id}
 ```
 
-| 参数 | 类型 | 必填 | 说明 |
-|------|------|------|------|
-| id | int | 是 | 账号 ID（路径参数） |
+返回账号公开字段（不返回 `password`、`client_id`、`refresh_token` 明文），包含 `consecutive_fail`、`last_token_refresh_at` 等。
 
-**返回示例：**
+#### 4.3 更新单账号
+
+```
+PUT /api/v1/accounts/{id}
+PATCH /api/v1/accounts/{id}
+```
+
+可更新字段（仅传入需要修改的字段）：
+
+| 字段 | 说明 |
+|------|------|
+| email | 邮箱地址（会重新计算 mail_group） |
+| password | 密码 |
+| client_id | OAuth Client ID |
+| refresh_token | OAuth Refresh Token |
+| remark | 备注 |
+| status | live / dead / unknown |
+| mail_group | hotmail / outlook / other |
+
+#### 4.4 删除单账号
+
+```
+DELETE /api/v1/accounts/{id}
+```
+
+#### 4.5 批量删除
+
+```
+POST /api/v1/accounts/delete
+```
+
+```json
+{ "scope": "selected", "ids": [1, 2, 3] }
+```
+
+或按筛选删除：
+
+```json
+{ "scope": "dead", "group": "all", "search": "" }
+```
+
+`scope` 可为 `selected`（配合 ids）/ `all` / `live` / `dead` / `unknown`。
+
+---
+
+### 5. 批量导入与备注
+
+#### 5.1 批量导入
+
+```
+POST /api/v1/accounts/import
+```
+
+支持三种请求体：
+
+```json
+{ "text": "user1@outlook.com----p----cid----rt\nuser2@hotmail.com----p----cid----rt", "line_offset": 0 }
+```
+
+```json
+{ "accounts": [ { "email": "a@outlook.com", "password": "p", "client_id": "cid", "refresh_token": "rt" } ] }
+```
+
+或直接 POST 纯文本，一行一条。
+
+返回：
 
 ```json
 {
   "code": 0,
   "message": "success",
-  "data": {
-    "id": 1,
-    "email": "user@outlook.com",
-    "remark": "主号",
-    "status": "live",
-    "mail_group": "outlook",
-    "has_password": true,
-    "has_token": true,
-    "last_check_at": "2025-06-15 11:30:00",
-    "last_error": null,
-    "created_at": "2025-06-01 08:00:00"
-  }
+  "data": { "added": 2, "updated": 0, "failed": 0, "errors": [], "total_lines": 2 }
 }
 ```
 
-> 出于安全考虑，不返回 `password`、`client_id`、`refresh_token` 等敏感字段。
+#### 5.2 批量备注
+
+```
+POST /api/v1/accounts/remark
+```
+
+```json
+{ "ids": [1, 2], "mode": "append", "remark": "已验活" }
+```
+
+`mode`：`set` / `append` / `clear`；也可以不传 `ids`，传 `scope`（all/live/dead/unknown）配合 `group` / `search` 批量操作。
 
 ---
 
-### 5. 拉取单账号邮件
+### 6. 拉取邮件与验证码
+
+#### 6.1 单账号邮件
 
 ```
 GET /api/v1/accounts/{id}/mails
 ```
 
-**请求参数：**
-
 | 参数 | 类型 | 必填 | 说明 |
 |------|------|------|------|
-| id | int | 是 | 账号 ID（路径参数） |
-| folder | string | 否 | 文件夹：INBOX / Junk / all，默认 all |
+| folder | string | 否 | INBOX / Junk / all，默认 all |
 | limit | int | 否 | 拉取封数，默认 20，上限由后台设置决定 |
+| include_body | bool | 否 | 是否返回邮件正文 |
+| keyword / search | string | 否 | 按主题/发件人/正文关键词过滤 |
+| min_len / max_len | int | 否 | 本次验证码提取最短/最长位数 |
+| keywords | string | 否 | 本次验证码关键词，逗号分隔 |
+| loose_6digit | bool | 否 | 是否额外匹配独立 6 位数字 |
+| extract_links | bool | 否 | 是否提取链接 |
 
-**返回示例：**
+每封邮件返回 `codes` 和 `links`，开启 `include_body` 时包含 `body`。
 
-```json
-{
-  "code": 0,
-  "message": "success",
-  "data": {
-    "email": "user@outlook.com",
-    "id": 1,
-    "mails": [
-      {
-        "message_id": "abc123",
-        "subject": "您的验证码",
-        "from": "noreply@example.com",
-        "date": "2025-06-15T11:25:00+00:00",
-        "folder": "INBOX"
-      }
-    ],
-    "mail_count": 3
-  }
-}
-```
-
----
-
-### 6. 单账号提取验证码
+#### 6.2 单账号提取验证码
 
 ```
 GET /api/v1/accounts/{id}/code
 ```
 
-**请求参数：**
-
-| 参数 | 类型 | 必填 | 说明 |
-|------|------|------|------|
-| id | int | 是 | 账号 ID（路径参数） |
-| folder | string | 否 | 收件箱：INBOX / Junk / all，默认 all |
-| limit | int | 否 | 拉取封数，默认 20 |
-
-**返回示例：**
+参数同上，另可用 `force=1` 跳过 `status=live` 限制。返回：
 
 ```json
 {
@@ -244,41 +325,26 @@ GET /api/v1/accounts/{id}/code
     "email": "user@outlook.com",
     "codes": ["123456"],
     "codes_count": 1,
-    "extracted_from": [
-      {
-        "subject": "您的验证码",
-        "from": "noreply@example.com",
-        "date": "2025-06-15T11:25:00+00:00"
-      }
-    ],
+    "extracted_from": [{ "subject": "您的验证码", "from": "noreply@example.com", "date": "..." }],
     "mails_checked": 15
   }
 }
 ```
 
----
-
-### 7. 批量取码（核心接口）
+#### 6.3 批量取码
 
 ```
 GET /api/v1/code
 ```
 
-按邮箱/域名/分组批量获取验证码。
-
-**请求参数：**
-
 | 参数 | 类型 | 必填 | 说明 |
 |------|------|------|------|
-| email | string | 否 | 完整邮箱地址，精准匹配 |
-| domain | string | 否 | 域名（如 hotmail.com），模糊匹配 `%@domain` |
-| account_id | int | 否 | 指定账号 ID |
-| group | string | 否 | 邮箱分组：hotmail / outlook / other |
-| folder | string | 否 | 文件夹：INBOX / Junk / all，默认 all |
+| email / domain / account_id / group | - | 否 | 匹配条件，优先级 email > account_id > domain > group |
+| folder | string | 否 | INBOX / Junk / all，默认 all |
 | limit | int | 否 | 每账号拉取封数，默认 20 |
 | max_accounts | int | 否 | 最多匹配几个账号，默认 5，上限 20 |
-
-> `email` > `domain` > `account_id` > `group` 优先级依次降低。
+| keyword / search | string | 否 | 过滤邮件关键词 |
+| min_len / max_len / keywords / loose_6digit / extract_links | - | 否 | 单次验证码提取规则覆盖 |
 
 **返回示例：**
 
@@ -290,16 +356,28 @@ GET /api/v1/code
     "matched_accounts": 3,
     "all_codes": ["123456", "789012", "CDE345"],
     "results": [
-      {
-        "email": "user1@hotmail.com",
-        "codes": ["123456"],
-        "mails_checked": 20
-      },
-      {
-        "email": "user2@hotmail.com",
-        "codes": ["789012"],
-        "mails_checked": 20
-      }
+      { "email": "user1@hotmail.com", "codes": ["123456"], "mails_checked": 20 }
+    ]
+  }
+}
+```
+
+#### 6.4 批量取信
+
+```
+GET /api/v1/mails
+```
+
+过滤参数与 `/code` 相同，另支持 `folder`、`limit`、`max_accounts`、`include_body`、`keyword`、`code_opts` 等。返回每个账号的邮件列表：
+
+```json
+{
+  "code": 0,
+  "message": "success",
+  "data": {
+    "matched_accounts": 2,
+    "results": [
+      { "id": 1, "email": "user1@outlook.com", "mails": [ ... ], "mail_count": 3 }
     ]
   }
 }
@@ -307,55 +385,204 @@ GET /api/v1/code
 
 ---
 
-### 8. 账号验活
+### 7. 账号验活与令牌刷新
+
+#### 7.1 同步验活
 
 ```
 POST /api/v1/accounts/check
 ```
 
-**请求体（JSON）：**
-
 ```json
-{
-  "ids": [1, 2, 3]
-}
+{ "ids": [1, 2, 3], "imap_probe": true, "update_token": true }
 ```
 
-| 字段 | 类型 | 必填 | 说明 |
-|------|------|------|------|
-| ids | int[] | 是 | 要验活的账号 ID 数组，上限由后台设置决定（默认 20） |
-
-**返回示例：**
+单次上限由后台 `api_check_batch_max` 控制（默认 20）。同步返回结果并更新数据库状态：
 
 ```json
 {
   "code": 0,
   "message": "success",
   "data": {
-    "total": 3,
-    "live": 2,
-    "dead": 1,
+    "total": 3, "live": 2, "dead": 0, "unknown": 1,
     "results": [
-      {
-        "id": 1,
-        "email": "user1@outlook.com",
-        "status": "live",
-        "error": null,
-        "stage": null
-      },
-      {
-        "id": 2,
-        "email": "user2@hotmail.com",
-        "status": "dead",
-        "error": "token 失败",
-        "stage": "oauth"
-      }
+      { "id": 1, "email": "user1@outlook.com", "status": "live", "error": null, "stage": null }
     ]
   }
 }
 ```
 
-> 验活结果同步返回，会自动更新账号状态到数据库。
+#### 7.2 同步刷新令牌
+
+```
+POST /api/v1/accounts/refresh-token
+```
+
+```json
+{ "ids": [1, 2, 3] }
+```
+
+或按筛选：
+
+```json
+{ "scope": "all", "status": "live", "group": "all" }
+```
+
+仅用 `refresh_token` 换取新令牌并写回新的 `refresh_token`（`access_token` 不落库，也不改变账号状态），返回成功/失败与是否写回：
+
+```json
+{
+  "code": 0,
+  "message": "success",
+  "data": {
+    "total": 3, "success": 3, "failed": 0, "updated": 1,
+    "results": [
+      { "id": 1, "email": "user1@outlook.com", "ok": true, "refresh_token_updated": true }
+    ]
+  }
+}
+```
+
+单次同步刷新受 `api_check_batch_max` 限制，大批量请用下方的后台任务接口。
+
+---
+
+### 8. 后台任务（验活 / 刷新令牌）
+
+#### 8.1 启动后台任务
+
+```
+POST /api/v1/jobs
+```
+
+```json
+{
+  "ids": [1, 2, 3],
+  "mode": "check",
+  "concurrency": 10,
+  "imap_probe": true,
+  "update_token": true
+}
+```
+
+也可以按筛选启动（不传 `ids`）：
+
+```json
+{ "scope": "live", "group": "hotmail", "mode": "refresh" }
+```
+
+`mode`：`check`（验活）/ `refresh`（仅刷新令牌）。启动成功返回 `job_id` 与任务摘要；已有任务运行时返回 code `409`。
+
+#### 8.2 任务列表 / 详情 / 取消
+
+```
+GET  /api/v1/jobs?limit=15
+GET  /api/v1/jobs/{id}
+POST /api/v1/jobs/{id}/cancel
+```
+
+`GET /api/v1/jobs/active` 可查询当前活跃任务，`POST /api/v1/jobs/active/cancel` 可取消当前活跃任务。
+
+---
+
+### 9. 导出
+
+```
+GET /api/v1/export
+```
+
+| 参数 | 类型 | 必填 | 说明 |
+|------|------|------|------|
+| type | string | 否 | all / live / dead / unknown，默认 all |
+| group | string | 否 | all / hotmail / outlook / other |
+| search / q | string | 否 | 关键词搜索 |
+| format | string | 否 | txt（默认）或 json |
+
+`txt` 返回 `content` 字符串；`json` 返回 `accounts` 数组（包含凭证字段，请妥善保管 API 访问权限）。
+
+---
+
+### 10. 设置管理
+
+#### 10.1 读取设置
+
+```
+GET /api/v1/settings
+```
+
+返回全部设置；`api_key`、`proxy_pass`、`tg_token` 等敏感字段已脱敏为 `********`。
+
+#### 10.2 修改设置
+
+```
+POST /api/v1/settings
+PATCH /api/v1/settings
+```
+
+只传需要修改的字段即可，例如：
+
+```json
+{
+  "token_refresh_enabled": "1",
+  "auto_check_enabled": "1",
+  "check_fail_threshold": "4"
+}
+```
+
+未知设置项会返回 code `400`；密码类字段传 `********` 会被忽略（保持原值）。
+
+#### 10.3 重算邮箱分组
+
+```
+POST /api/v1/groups/reclassify
+```
+
+---
+
+### 11. 定时任务（Scheduler）
+
+定时任务由独立的 `outlook-mail-helper-scheduler` 容器执行（`docker-compose.yml` 已包含），配置由设置项控制，**默认全部关闭**。
+
+- **令牌定时刷新**：仅处理 `live` / `unknown` 账号，按最久未刷新顺序分批轮转；用 `refresh_token` 换新令牌并写回新的 `refresh_token`，`access_token` 不落库；**不探测 IMAP、不改变账号状态**。
+- **账号状态定时检测**：按最久未检测顺序轮询；连续失败达到 `check_fail_threshold`（默认 3 次）才标 `Dead`，未达阈值标 `unknown`；可选自动删除确认 Dead 的账号（默认关闭，需手动打开）；可选 TG 汇总（需配置 TG Token/Chat ID）。
+- 定时任务与手动后台任务互斥：后台任务运行中会跳过本轮。
+
+#### 11.1 查看调度状态
+
+```
+GET /api/v1/scheduler/status
+```
+
+返回 `token_refresh` / `auto_check` 的开关、间隔、批大小、最近执行时间与最近结果摘要。
+
+#### 11.2 立即执行一次
+
+```
+POST /api/v1/scheduler/run
+```
+
+```json
+{ "task": "token_refresh" }
+```
+
+`task` 可为 `token_refresh` 或 `auto_check`；按当前批大小立即执行一次并返回摘要与统计。
+
+#### 定时任务设置项
+
+| 设置项 | 默认值 | 说明 |
+|--------|--------|------|
+| token_refresh_enabled | 0（关） | 启用定时刷新令牌 |
+| token_refresh_interval_minutes | 360 | 刷新间隔（分钟） |
+| token_refresh_batch | 20 | 每次刷新数量（按最久未刷新轮转） |
+| token_refresh_concurrency | 10 | 刷新并发数 |
+| auto_check_enabled | 0（关） | 启用定时检测账号状态 |
+| auto_check_interval_minutes | 1440 | 自动检测间隔（分钟） |
+| auto_check_batch | 200 | 每次检测数量 |
+| auto_check_concurrency | 5 | 检测并发数 |
+| auto_check_imap_probe | 1 | 自动检测时探测 IMAP |
+| check_fail_threshold | 3 | 自动检测连续失败阈值（次数） |
+| auto_delete_dead_enabled | 0（关） | 自动删除定时检测确认的 Dead 账号（不可恢复，需手动开启） |
+| scheduler_tg_notify | 1 | 定时检测后发送 TG 汇总（需配置 TG） |
 
 ---
 
@@ -375,11 +602,23 @@ curl -H "X-API-Key: your_key" \
 curl -H "X-API-Key: your_key" \
   "http://127.0.0.1:17891/api/v1/code?domain=hotmail.com&limit=30"
 
+# 新建账号
+curl -X POST -H "X-API-Key: your_key" -H "Content-Type: application/json" \
+  -d '{"email":"user@outlook.com","password":"p","client_id":"cid","refresh_token":"rt"}' \
+  http://127.0.0.1:17891/api/v1/accounts
+
 # 验活指定账号
-curl -X POST -H "X-API-Key: your_key" \
-  -H "Content-Type: application/json" \
+curl -X POST -H "X-API-Key: your_key" -H "Content-Type: application/json" \
   -d '{"ids":[1,2,3]}' \
   http://127.0.0.1:17891/api/v1/accounts/check
+
+# 刷新指定账号令牌
+curl -X POST -H "X-API-Key: your_key" -H "Content-Type: application/json" \
+  -d '{"ids":[1,2,3]}' \
+  http://127.0.0.1:17891/api/v1/accounts/refresh-token
+
+# 查看定时任务状态
+curl -H "X-API-Key: your_key" http://127.0.0.1:17891/api/v1/scheduler/status
 ```
 
 ### Python
@@ -399,9 +638,9 @@ r = requests.get(f"{BASE}/api/v1/code", headers=HEADERS,
     params={"domain": "hotmail.com", "limit": 30, "max_accounts": 5})
 print(r.json())
 
-# 验活
-r = requests.post(f"{BASE}/api/v1/accounts/check", headers=HEADERS,
-    json={"ids": [1, 2, 3]})
+# 启动后台验活任务
+r = requests.post(f"{BASE}/api/v1/jobs", headers=HEADERS,
+    json={"ids": [1, 2, 3], "mode": "check", "concurrency": 10})
 print(r.json())
 ```
 
@@ -413,9 +652,9 @@ print(r.json())
 
 | 设置项 | 说明 |
 |--------|------|
-| 启用外部 API | 总开关，关闭后所有 API 请求返回 401 |
+| 启用外部 API | 总开关，关闭后所有 API 请求返回 401（写操作也统一由该开关 + API Key 控制） |
 | API 密钥 | 调用 API 时传入的密钥，建议随机生成 32 位以上 |
 | IP 白名单 | 逗号分隔，支持 CIDR（如 `192.168.1.0/24`），留空不限制 |
 | 速率限制 | 同一 IP 每分钟最大请求数 |
-| 批量验活上限 | 单次 `/accounts/check` 最多验活几个账号 |
+| 批量验活上限 | 单次同步 `/accounts/check`、`/accounts/refresh-token` 最多处理几个账号 |
 | 取件上限 | 单次拉取邮件最大封数 |

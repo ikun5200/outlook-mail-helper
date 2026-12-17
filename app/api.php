@@ -42,6 +42,7 @@ if ($action === 'list') {
 
     $offset = ($page - 1) * $pageSize;
     $st = $db->prepare("SELECT id, email, remark, status, mail_group, last_check_at, last_error, created_at,
+        consecutive_fail, last_token_refresh_at,
         CASE WHEN IFNULL(password,'') != '' THEN 1 ELSE 0 END AS has_password,
         CASE WHEN IFNULL(refresh_token,'') != '' THEN 1 ELSE 0 END AS has_token
       FROM accounts $sqlWhere
@@ -66,6 +67,8 @@ if ($action === 'list') {
             'created_at' => $r['created_at'],
             'has_password' => !empty($r['has_password']),
             'has_token' => !empty($r['has_token']),
+            'consecutive_fail' => (int)($r['consecutive_fail'] ?? 0),
+            'last_token_refresh_at' => $r['last_token_refresh_at'] ?? null,
         ];
     }
     json_out([
@@ -129,7 +132,7 @@ if ($action === 'add') {
     $old = $exists->fetch();
     $mailGroup = account_group_from_email((string)$parsed['email']);
     if ($old) {
-        $stmt = $db->prepare("UPDATE accounts SET password=?, client_id=?, refresh_token=?, remark=?, status='unknown', last_error=NULL, mail_group=? WHERE id=?");
+        $stmt = $db->prepare("UPDATE accounts SET password=?, client_id=?, refresh_token=?, remark=?, status='unknown', last_error=NULL, consecutive_fail=0, mail_group=? WHERE id=?");
         $stmt->execute([$parsed['password'], $parsed['client_id'], $parsed['refresh_token'], $parsed['remark'], $mailGroup, $old['id']]);
         json_out(['ok' => true, 'updated' => true, 'id' => (int)$old['id'], 'mail_group' => $mailGroup]);
     }
@@ -199,7 +202,7 @@ if ($action === 'update_account') {
     $remark = trim($_POST['remark'] ?? '');
     $mailGroup = account_group_from_email($email);
 
-    $stmt = $db->prepare("UPDATE accounts SET email=?, password=?, client_id=?, refresh_token=?, remark=?, mail_group=? WHERE id=?");
+    $stmt = $db->prepare("UPDATE accounts SET email=?, password=?, client_id=?, refresh_token=?, remark=?, consecutive_fail=0, mail_group=? WHERE id=?");
     $stmt->execute([$email, $pass, $cid, $token, $remark, $mailGroup, $id]);
     json_out(['ok' => true, 'mail_group' => $mailGroup]);
 }
@@ -604,11 +607,12 @@ if ($action === 'get_mails') {
             ->execute([date('Y-m-d H:i:s'), $tok['error'] ?? 'token失效', $id]);
         json_out(['ok' => false, 'error' => 'Token失效: ' . ($tok['error'] ?? '')]);
     }
+    $now = date('Y-m-d H:i:s');
     if (!empty($tok['refresh_token']) && $tok['refresh_token'] !== $acc['refresh_token']) {
         $db->prepare("UPDATE accounts SET refresh_token=? WHERE id=?")->execute([$tok['refresh_token'], $id]);
     }
-    $db->prepare("UPDATE accounts SET status='live', last_check_at=?, last_error=NULL WHERE id=?")
-        ->execute([date('Y-m-d H:i:s'), $id]);
+    $db->prepare("UPDATE accounts SET status='live', last_check_at=?, last_error=NULL, consecutive_fail=0, last_token_refresh_at=? WHERE id=?")
+        ->execute([$now, $now, $id]);
 
     $all = [];
     $folders = $folder === 'all' ? ['INBOX', 'Junk'] : [$folder === 'Junk' ? 'Junk' : 'INBOX'];
@@ -777,6 +781,29 @@ if ($action === 'stats') {
     ]);
 }
 
+// ---------- 定时任务状态 / 手动触发 ----------
+if ($action === 'scheduler_status') {
+    json_out(['ok' => true, 'status' => scheduler_get_status($db)]);
+}
+
+if ($action === 'scheduler_run') {
+    $input = $_POST;
+    $raw = file_get_contents('php://input');
+    if ($raw) {
+        $j = json_decode($raw, true);
+        if (is_array($j)) $input = array_merge($input, $j);
+    }
+    $task = (string)($input['task'] ?? '');
+    if ($task === 'token_refresh') {
+        $res = scheduler_token_refresh_run($db);
+    } elseif ($task === 'auto_check') {
+        $res = scheduler_auto_check_run($db);
+    } else {
+        json_out(['ok' => false, 'error' => 'task 必须为 token_refresh 或 auto_check'], 400);
+    }
+    json_out($res, !empty($res['ok']) ? 200 : 409);
+}
+
 // ---------- 运维：按当前规则重算 mail_group ----------
 if ($action === 'reclassify_groups') {
     try {
@@ -817,7 +844,7 @@ function do_check_account(PDO $db, array $acc): array {
 
     $rt = $acc['refresh_token'];
     if ($updateToken && !empty($tok['refresh_token']) && $tok['refresh_token'] !== $acc['refresh_token']) {
-        $db->prepare("UPDATE accounts SET refresh_token=? WHERE id=?")->execute([$tok['refresh_token'], $id]);
+        $db->prepare("UPDATE accounts SET refresh_token=?, last_token_refresh_at=? WHERE id=?")->execute([$tok['refresh_token'], $now, $id]);
         $rt = $tok['refresh_token'];
     }
 
@@ -834,8 +861,8 @@ function do_check_account(PDO $db, array $acc): array {
         $host = $probe['host'] ?? '';
     }
 
-    $db->prepare("UPDATE accounts SET status='live', last_check_at=?, last_error=NULL WHERE id=?")
-        ->execute([$now, $id]);
+    $db->prepare("UPDATE accounts SET status='live', last_check_at=?, last_error=NULL, consecutive_fail=0, last_token_refresh_at=? WHERE id=?")
+        ->execute([$now, $now, $id]);
     return [
         'id' => $id,
         'email' => $email,

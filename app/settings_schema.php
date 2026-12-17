@@ -51,6 +51,10 @@ function settings_schema(): array {
             'group' => 'check', 'label' => 'IMAP 失败标 Dead', 'type' => 'bool', 'default' => '1',
             'hint' => '关闭后：Token 成功但 IMAP 失败标 unknown 并记错误',
         ],
+        'check_fail_threshold' => [
+            'group' => 'check', 'label' => '自动检测连续失败阈值(次)', 'type' => 'int', 'default' => '3',
+            'min' => 1, 'max' => 10, 'hint' => '定时自动检测中连续失败达到该次数才标为 Dead；手动验活仍立即判 Dead',
+        ],
 
         // —— 网络超时 / SSL ——
         'http_timeout' => [
@@ -163,6 +167,50 @@ function settings_schema(): array {
             'min' => 1, 'max' => 200, 'hint' => '单次 API 拉取邮件最大封数',
         ],
 
+        // —— 定时任务（由 scheduler 容器执行，默认全部关闭） ——
+        'token_refresh_enabled' => [
+            'group' => 'scheduler', 'label' => '启用定时刷新令牌', 'type' => 'bool', 'default' => '0',
+            'hint' => '定时用 refresh_token 换新令牌（access_token 不落库，仅写回新的 refresh_token）',
+        ],
+        'token_refresh_interval_minutes' => [
+            'group' => 'scheduler', 'label' => '刷新令牌间隔(分钟)', 'type' => 'int', 'default' => '360',
+            'min' => 5, 'max' => 10080,
+        ],
+        'token_refresh_batch' => [
+            'group' => 'scheduler', 'label' => '每次刷新令牌数量', 'type' => 'int', 'default' => '20',
+            'min' => 1, 'max' => 500, 'hint' => '按最久未刷新顺序轮转，覆盖 live/unknown 账号',
+        ],
+        'token_refresh_concurrency' => [
+            'group' => 'scheduler', 'label' => '刷新令牌并发数', 'type' => 'int', 'default' => '10',
+            'min' => 1, 'max' => 50,
+        ],
+        'auto_check_enabled' => [
+            'group' => 'scheduler', 'label' => '启用定时检测账号状态', 'type' => 'bool', 'default' => '0',
+        ],
+        'auto_check_interval_minutes' => [
+            'group' => 'scheduler', 'label' => '自动检测间隔(分钟)', 'type' => 'int', 'default' => '1440',
+            'min' => 5, 'max' => 10080,
+        ],
+        'auto_check_batch' => [
+            'group' => 'scheduler', 'label' => '每次自动检测数量', 'type' => 'int', 'default' => '200',
+            'min' => 1, 'max' => 5000, 'hint' => '按最久未检测顺序轮转',
+        ],
+        'auto_check_concurrency' => [
+            'group' => 'scheduler', 'label' => '自动检测并发数', 'type' => 'int', 'default' => '5',
+            'min' => 1, 'max' => 50,
+        ],
+        'auto_check_imap_probe' => [
+            'group' => 'scheduler', 'label' => '自动检测时探测 IMAP', 'type' => 'bool', 'default' => '1',
+        ],
+        'auto_delete_dead_enabled' => [
+            'group' => 'scheduler', 'label' => '自动删除检测确认的 Dead 账号', 'type' => 'bool', 'default' => '0',
+            'hint' => '默认关闭；开启后定时检测确认 Dead 的账号会被自动删除，不可恢复',
+        ],
+        'scheduler_tg_notify' => [
+            'group' => 'scheduler', 'label' => '定时检测后发送 TG 汇总', 'type' => 'bool', 'default' => '1',
+            'hint' => '需先在 Telegram 中配置 Bot Token 和 Chat ID',
+        ],
+
         // —— TG ——
         'tg_token' => [
             'group' => 'tg', 'label' => 'TG Bot Token', 'type' => 'string', 'default' => '',
@@ -183,6 +231,7 @@ function settings_groups(): array {
         'mail'    => '收件',
         'extract' => '验证码提取',
         'api'     => '外部 API',
+        'scheduler' => '定时任务',
         'tg'      => 'Telegram',
     ];
 }

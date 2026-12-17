@@ -3,7 +3,7 @@
  * Outlook 邮箱助手 - 配置与数据库
  * 基于 CN-Root/OutlookPanel (MIT) 二改
  */
-if (session_status() !== PHP_SESSION_ACTIVE) {
+if (PHP_SAPI !== 'cli' && session_status() !== PHP_SESSION_ACTIVE) {
     session_set_cookie_params([
         'lifetime' => 0,
         'path' => '/',
@@ -14,13 +14,19 @@ if (session_status() !== PHP_SESSION_ACTIVE) {
 }
 date_default_timezone_set('Asia/Shanghai');
 
-header('X-Frame-Options: SAMEORIGIN');
-header('X-Content-Type-Options: nosniff');
+if (PHP_SAPI !== 'cli') {
+    header('X-Frame-Options: SAMEORIGIN');
+    header('X-Content-Type-Options: nosniff');
+}
+
+const APP_VERSION = '1.0.5';
+const APP_REPO_URL = 'https://github.com/ikun5200/outlook-mail-helper';
 
 require_once __DIR__ . '/settings_schema.php';
 require_once __DIR__ . '/account_group.php';
 require_once __DIR__ . '/check_engine.php';
 require_once __DIR__ . '/job_store.php';
+require_once __DIR__ . '/scheduler_lib.php';
 
 $db_dir  = __DIR__ . DIRECTORY_SEPARATOR . 'data';
 $db_file = $db_dir . DIRECTORY_SEPARATOR . 'mail.db';
@@ -62,6 +68,8 @@ try {
         mail_group TEXT NOT NULL DEFAULT 'other',
         last_check_at TEXT,
         last_error TEXT,
+        consecutive_fail INTEGER NOT NULL DEFAULT 0,
+        last_token_refresh_at TEXT,
         created_at DATETIME DEFAULT CURRENT_TIMESTAMP
     )");
 
@@ -76,6 +84,12 @@ try {
     }
     if (!in_array('last_error', $colNames, true)) {
         $db->exec("ALTER TABLE accounts ADD COLUMN last_error TEXT");
+    }
+    if (!in_array('consecutive_fail', $colNames, true)) {
+        $db->exec("ALTER TABLE accounts ADD COLUMN consecutive_fail INTEGER NOT NULL DEFAULT 0");
+    }
+    if (!in_array('last_token_refresh_at', $colNames, true)) {
+        $db->exec("ALTER TABLE accounts ADD COLUMN last_token_refresh_at TEXT");
     }
     $needGroupBackfill = false;
     if (!in_array('mail_group', $colNames, true)) {
@@ -525,15 +539,20 @@ function imap_probe(string $email, string $access_token): array {
 
 /**
  * 从正文提取验证码 / 链接
+ * $override 可覆盖单次提取参数: min_len / max_len / keywords / loose_6digit / extract_links
  */
-function extract_codes(string $text): array {
+function extract_codes(string $text, array $override = []): array {
     $codes = [];
     $links = [];
 
-    $min = max(3, setting_int('code_min_len', 4));
-    $max = max($min, setting_int('code_max_len', 8));
-    $kwRaw = (string)setting_get_fresh('code_keywords', '验证码,code');
-    $kws = array_values(array_filter(array_map('trim', preg_split('/[,，;|]+/u', $kwRaw))));
+    $min = max(3, (int)($override['min_len'] ?? setting_int('code_min_len', 4)));
+    $max = max($min, (int)($override['max_len'] ?? setting_int('code_max_len', 8)));
+    $kwRaw = $override['keywords'] ?? setting_get_fresh('code_keywords', '验证码,code');
+    if (is_array($kwRaw)) {
+        $kws = array_values(array_filter(array_map('trim', $kwRaw)));
+    } else {
+        $kws = array_values(array_filter(array_map('trim', preg_split('/[,，;|]+/u', (string)$kwRaw))));
+    }
     if (!$kws) $kws = ['验证码', 'code'];
     $kwAlt = implode('|', array_map(function ($k) {
         return preg_quote($k, '/');
@@ -543,7 +562,10 @@ function extract_codes(string $text): array {
         foreach ($m[1] as $c) $codes[] = $c;
     }
 
-    if (setting_bool('code_loose_6digit')) {
+    $loose6 = array_key_exists('loose_6digit', $override)
+        ? (bool)$override['loose_6digit']
+        : setting_bool('code_loose_6digit');
+    if ($loose6) {
         if (preg_match_all('/(?<!\d)(\d{6})(?!\d)/', $text, $m2)) {
             $ymin = setting_int('code_year_filter_min', 1990);
             $ymax = setting_int('code_year_filter_max', 2035);
@@ -554,7 +576,10 @@ function extract_codes(string $text): array {
         }
     }
 
-    if (setting_bool('extract_links')) {
+    $linksEnabled = array_key_exists('extract_links', $override)
+        ? (bool)$override['extract_links']
+        : setting_bool('extract_links');
+    if ($linksEnabled) {
         if (preg_match_all('#https?://[^\s"\'<>]+#i', $text, $lm)) {
             foreach ($lm[0] as $u) {
                 if (preg_match('/\.(png|jpg|jpeg|gif|css|js|svg|woff2?)($|\?)/i', $u)) continue;
@@ -793,7 +818,7 @@ function import_account_batch(PDO $db, array $items, int $lineOffset = 0): array
 
     $sel = $db->prepare("SELECT id FROM accounts WHERE email = ?");
     $ins = $db->prepare("INSERT INTO accounts (email, password, client_id, refresh_token, remark, status, mail_group) VALUES (?,?,?,?,?, 'unknown', ?)");
-    $upd = $db->prepare("UPDATE accounts SET password=?, client_id=?, refresh_token=?, remark=?, status='unknown', last_error=NULL, mail_group=? WHERE id=?");
+    $upd = $db->prepare("UPDATE accounts SET password=?, client_id=?, refresh_token=?, remark=?, status='unknown', last_error=NULL, consecutive_fail=0, mail_group=? WHERE id=?");
 
     $db->beginTransaction();
     try {

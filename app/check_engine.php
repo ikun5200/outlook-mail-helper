@@ -120,12 +120,60 @@ function curl_multi_run(array $handles): array {
 }
 
 /**
+ * 记录一次检测失败并返回结果
+ * fail_threshold > 0 时采用自动检测的“连续 N 次失败”策略；
+ * 否则保持手动验活的立即判 Dead 行为。
+ */
+function record_check_failure(PDO $db, array $acc, string $now, string $err, string $stage, array $opts, bool $canMarkDead = true): array {
+    $id = (int)$acc['id'];
+    $email = (string)$acc['email'];
+    $threshold = max(0, (int)($opts['fail_threshold'] ?? 0));
+    $autoDelete = !empty($opts['auto_delete_dead']);
+    $cnt = (int)($acc['consecutive_fail'] ?? 0) + 1;
+
+    if ($threshold > 0) {
+        if ($canMarkDead && $cnt >= $threshold) {
+            if ($autoDelete) {
+                $db->prepare("DELETE FROM accounts WHERE id=?")->execute([$id]);
+                return [
+                    'id' => $id, 'email' => $email, 'status' => 'dead', 'error' => $err,
+                    'stage' => $stage, 'consecutive_fail' => $cnt, 'deleted' => true,
+                ];
+            }
+            $db->prepare("UPDATE accounts SET status='dead', last_check_at=?, last_error=?, consecutive_fail=? WHERE id=?")
+                ->execute([$now, $err, $cnt, $id]);
+            return [
+                'id' => $id, 'email' => $email, 'status' => 'dead', 'error' => $err,
+                'stage' => $stage, 'consecutive_fail' => $cnt, 'deleted' => false,
+            ];
+        }
+        $db->prepare("UPDATE accounts SET status='unknown', last_check_at=?, last_error=?, consecutive_fail=? WHERE id=?")
+            ->execute([$now, $err, $cnt, $id]);
+        return [
+            'id' => $id, 'email' => $email, 'status' => 'unknown', 'error' => $err,
+            'stage' => $stage, 'consecutive_fail' => $cnt, 'deleted' => false,
+        ];
+    }
+
+    $status = $canMarkDead ? 'dead' : 'unknown';
+    $db->prepare("UPDATE accounts SET status=?, last_check_at=?, last_error=?, consecutive_fail=? WHERE id=?")
+        ->execute([$status, $now, $err, $cnt, $id]);
+    return [
+        'id' => $id, 'email' => $email, 'status' => $status, 'error' => $err,
+        'stage' => $stage, 'consecutive_fail' => $cnt, 'deleted' => false,
+    ];
+}
+
+function record_check_success(PDO $db, int $id, string $now): void {
+    $db->prepare("UPDATE accounts SET status='live', last_check_at=?, last_error=NULL, consecutive_fail=0, last_token_refresh_at=? WHERE id=?")
+        ->execute([$now, $now, $id]);
+}
+
+/**
  * 并行验活一批账号（OAuth multi → IMAP multi）
  * @param array $accounts DB 行
  * @return array 结果列表（与输入同序）
- */
-/**
- * @param array $opts force_imap / force_update_token 可覆盖全局设置
+ * @param array $opts force_imap / force_update_token / fail_threshold / auto_delete_dead 可覆盖全局设置
  */
 function check_accounts_parallel(PDO $db, array $accounts, array $opts = []): array {
     $now = date('Y-m-d H:i:s');
@@ -153,9 +201,7 @@ function check_accounts_parallel(PDO $db, array $accounts, array $opts = []): ar
 
         if (empty($acc['client_id']) || empty($acc['refresh_token'])) {
             $err = '缺少 OAuth 凭证（client_id / refresh_token）';
-            $db->prepare("UPDATE accounts SET status='dead', last_check_at=?, last_error=? WHERE id=?")
-                ->execute([$now, $err, $id]);
-            $results[$key] = ['id' => $id, 'email' => $email, 'status' => 'dead', 'error' => $err, 'stage' => 'oauth'];
+            $results[$key] = record_check_failure($db, $acc, $now, $err, 'oauth', $opts, true);
             continue;
         }
 
@@ -177,15 +223,14 @@ function check_accounts_parallel(PDO $db, array $accounts, array $opts = []): ar
         $tok = parse_token_body($raw['body'], $raw['err'], $raw['code']);
         if (!$tok['ok']) {
             $err = $tok['error'] ?? 'token 失败';
-            $db->prepare("UPDATE accounts SET status='dead', last_check_at=?, last_error=? WHERE id=?")
-                ->execute([$now, $err, $id]);
-            $results[$key] = ['id' => $id, 'email' => $email, 'status' => 'dead', 'error' => $err, 'stage' => 'oauth'];
+            $results[$key] = record_check_failure($db, $acc, $now, $err, 'oauth', $opts, true);
             continue;
         }
 
         $rt = $acc['refresh_token'];
         if ($updateToken && !empty($tok['refresh_token']) && $tok['refresh_token'] !== $acc['refresh_token']) {
-            $db->prepare("UPDATE accounts SET refresh_token=? WHERE id=?")->execute([$tok['refresh_token'], $id]);
+            $db->prepare("UPDATE accounts SET refresh_token=?, last_token_refresh_at=? WHERE id=?")
+                ->execute([$tok['refresh_token'], $now, $id]);
             $rt = $tok['refresh_token'];
         }
         $tokenOk[$key] = ['tok' => $tok, 'rt' => $rt, 'acc' => $acc];
@@ -225,10 +270,7 @@ function check_accounts_parallel(PDO $db, array $accounts, array $opts = []): ar
                 if (!$okAlt) {
                     $err = trim(($ir['err'] ?? '') !== '' ? $ir['err'] : 'IMAP 认证失败');
                     if ($err === '') $err = 'IMAP 认证失败';
-                    $status = $imapFailDead ? 'dead' : 'unknown';
-                    $db->prepare("UPDATE accounts SET status=?, last_check_at=?, last_error=? WHERE id=?")
-                        ->execute([$status, $now, $err, $id]);
-                    $results[$key] = ['id' => $id, 'email' => $email, 'status' => $status, 'error' => $err, 'stage' => 'imap'];
+                    $results[$key] = record_check_failure($db, $acc, $now, $err, 'imap', $opts, $imapFailDead);
                     continue;
                 }
             } else {
@@ -236,8 +278,7 @@ function check_accounts_parallel(PDO $db, array $accounts, array $opts = []): ar
             }
         }
 
-        $db->prepare("UPDATE accounts SET status='live', last_check_at=?, last_error=NULL WHERE id=?")
-            ->execute([$now, $id]);
+        record_check_success($db, $id, $now);
         $results[$key] = [
             'id' => $id,
             'email' => $email,

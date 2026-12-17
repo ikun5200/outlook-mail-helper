@@ -19,6 +19,8 @@ nav{position:sticky;top:0;z-index:50;display:flex;justify-content:space-between;
 .nav-actions{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
 .search{border:1px solid var(--line);background:#f8fafc;border-radius:10px;padding:8px 12px;width:220px;outline:none}
 .btn{border:1px solid var(--line);background:#fff;border-radius:10px;padding:8px 12px;font-size:13px;cursor:pointer;font-weight:600}
+a.btn{text-decoration:none;color:var(--text);display:inline-flex;align-items:center}
+.version-badge{border:1px solid var(--line);background:#f8fafc;color:var(--muted);border-radius:999px;padding:4px 8px;font-size:11px;font-weight:700;white-space:nowrap}
 .btn:hover{background:#f8fafc}
 .btn-main{background:var(--main);border-color:var(--main);color:#fff}
 .btn-main:hover{background:var(--main2)}
@@ -114,6 +116,7 @@ input:focus,textarea:focus{border-color:var(--main);box-shadow:0 0 0 3px rgba(37
 <nav>
   <div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap">
     <div class="brand">Outlook<span>助手</span></div>
+    <span class="version-badge" title="当前程序版本">v<?= htmlspecialchars(APP_VERSION, ENT_QUOTES, 'UTF-8') ?></span>
     <input class="search" id="searchInput" placeholder="搜索邮箱/备注" oninput="doSearch()">
   </div>
   <div class="nav-actions">
@@ -125,6 +128,7 @@ input:focus,textarea:focus{border-color:var(--main);box-shadow:0 0 0 3px rgba(37
     <button class="btn" onclick="location.href='api.php?action=export_txt&type=dead'" id="btnExportDead">导出Dead</button>
     <button class="btn" onclick="location.href='api.php?action=export'" id="btnExportJson">导出JSON</button>
     <button class="btn" onclick="location.href='get_token.php'" title="设备码授权拿 Token">拿Token</button>
+    <a class="btn" href="<?= htmlspecialchars(APP_REPO_URL, ENT_QUOTES, 'UTF-8') ?>" target="_blank" rel="noopener" title="GitHub 开源仓库">GitHub</a>
     <button class="btn" onclick="openSettings()">设置</button>
     <button class="btn btn-bad" onclick="location.href='api.php?action=logout'">退出</button>
   </div>
@@ -818,12 +822,63 @@ function renderSettingsTab(group){
         <button type="button" class="btn" onclick="testProxy()">测试代理连通</button>
         <div id="proxyTestResult" style="font-size:12px;color:#64748b"></div>
       </div>`;
+  } else if(group === 'scheduler'){
+    body.innerHTML += `
+      <div style="margin-top:14px;padding:12px 14px;border:1px solid var(--line);border-radius:12px;background:#f8fafc">
+        <div style="font-weight:700;font-size:13px;margin-bottom:8px">定时任务状态</div>
+        <div id="schedulerStatusBox" class="field-hint">加载中…</div>
+      </div>`;
+    loadSchedulerStatus();
   }
+}
+
+async function loadSchedulerStatus(){
+  const box = document.getElementById('schedulerStatusBox');
+  if(!box) return;
+  try{
+    const r = await (await fetch('api.php?action=scheduler_status',{headers:{'X-Requested-With':'XMLHttpRequest'}})).json();
+    if(!r.ok){ box.textContent = r.error||'读取失败'; return; }
+    const s = r.status||{};
+    const tr = s.token_refresh||{}, au = s.auto_check||{};
+    box.innerHTML = `
+      <div style="font-size:12px;line-height:1.8;color:#334155">
+        <div><b>定时刷新令牌：</b>${tr.enabled?'已启用':'已关闭'} · 间隔 ${tr.interval_minutes} 分钟 · 每批 ${tr.batch} · 并发 ${tr.concurrency} · 最近执行：${esc(tr.last_run_at||'从未')}</div>
+        <div style="color:#64748b;word-break:break-all">${esc(tr.last_result||'暂无结果')}</div>
+        <div style="margin-top:6px"><b>自动检测状态：</b>${au.enabled?'已启用':'已关闭'} · 间隔 ${au.interval_minutes} 分钟 · 每批 ${au.batch} · 并发 ${au.concurrency} · 失败阈值 ${au.fail_threshold} 次 · 自动删除Dead：${au.auto_delete_dead?'开启':'关闭'} · TG 汇总：${au.tg_notify?'开启':'关闭'} · 最近执行：${esc(au.last_run_at||'从未')}</div>
+        <div style="color:#64748b;word-break:break-all">${esc(au.last_result||'暂无结果')}</div>
+        <div style="margin-top:8px;display:flex;gap:8px;flex-wrap:wrap">
+          <button type="button" class="btn" onclick="runSchedulerTask('token_refresh', this)">立即刷新一次令牌</button>
+          <button type="button" class="btn" onclick="runSchedulerTask('auto_check', this)">立即检测一次状态</button>
+        </div>
+        <div class="field-hint" style="margin:6px 0 0">定时任务由 scheduler 容器执行，配置默认全部关闭；保存开关后按间隔自动运行。</div>
+      </div>`;
+  }catch(e){
+    box.textContent = '读取调度状态失败';
+  }
+}
+
+async function runSchedulerTask(task, btn){
+  const label = task==='token_refresh' ? '立即执行一次令牌刷新？' : '立即执行一次账号状态检测？';
+  if(!confirm(label + '\n将按当前批大小执行，可能需要一些时间。')) return;
+  if(btn) btn.disabled = true;
+  try{
+    const r = await (await fetch('api.php?action=scheduler_run',{
+      method:'POST', headers:{'X-Requested-With':'XMLHttpRequest','Content-Type':'application/json'},
+      body: JSON.stringify({task})
+    })).json();
+    if(!r.ok){ toast(r.error||'执行失败'); }
+    else { toast('执行完成'); }
+    await loadSchedulerStatus();
+    await loadList();
+  }catch(e){
+    toast('执行异常');
+  }
+  if(btn) btn.disabled = false;
 }
 
 async function openSettings(){
   await loadRuntimeSettings();
-  const groupOrder = ['account','basic','proxy','check','network','oauth','mail','extract','api','tg'];
+  const groupOrder = ['account','basic','proxy','check','network','oauth','mail','extract','api','scheduler','tg'];
   const labels = Object.assign({account:'账号安全'}, settingsGroups||{});
   const tabs = groupOrder.filter(g => g==='account' || Object.keys(settingsSchema).some(k => (settingsSchema[k].group||'basic')===g))
     .map(g=>`<button type="button" class="settings-tab ${g==='proxy'?'active':''}" data-g="${g}" onclick="renderSettingsTab('${g}')">${esc(labels[g]||g)}</button>`).join('');
