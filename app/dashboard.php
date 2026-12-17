@@ -153,8 +153,13 @@
     <div class="modal-hd">
       <div style="display:flex;align-items:flex-start;gap:8px;flex-wrap:wrap;min-width:0">
         <button class="btn mail-back" onclick="mailShowList()">← 返回</button>
-        <div style="min-width:0">
-          <strong id="mailTitle">邮件</strong>
+        <div style="min-width:0;flex:1 1 auto">
+          <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">
+            <strong id="mailTitle">邮件</strong>
+            <button class="btn btn-sm" id="btnMailCopy" onclick="copyCurrentEmail()">复制邮箱</button>
+            <button class="btn btn-sm" id="btnMailRemark" onclick="editCurrentRemark()">备注</button>
+          </div>
+          <div id="mailRemark" class="mail-remark" onclick="toggleMailRemark(this)" title="">无备注</div>
           <div style="margin-top:8px;display:flex;gap:6px;flex-wrap:wrap">
             <button class="btn btn-sm" onclick="loadMails('INBOX')">收件箱</button>
             <button class="btn btn-sm" onclick="loadMails('Junk')">垃圾箱</button>
@@ -230,6 +235,8 @@ let statsCache = {total:0,live:0,dead:0,unknown:0,groups:{hotmail:0,outlook:0,ot
 let searchTimer = null;
 let listLoading = false;
 let currentMailId = null;
+let currentMailEmail = '';
+let currentMailRemark = '';
 let mailCache = [];
 let selectedIds = new Set();
 let checkAbort = false;
@@ -483,11 +490,13 @@ function renderGrid(data){
         <div class="card-actions">
           <button class="icon-btn" data-act="check" data-id="${sid}" title="验活" aria-label="验活">✓</button>
           <button class="icon-btn" data-act="edit" data-id="${sid}" title="编辑" aria-label="编辑">✎</button>
+          <button class="icon-btn text-btn" data-act="remark" data-id="${sid}" title="备注" aria-label="备注">备注</button>
+          <button class="icon-btn text-btn" data-act="copy" data-id="${sid}" data-email="${esc(a.email||'')}" title="复制邮箱" aria-label="复制邮箱">复制</button>
           <button class="icon-btn" data-act="del" data-id="${sid}" data-email="${esc(a.email||'')}" title="删除" aria-label="删除">🗑</button>
         </div>
       </div>
       <h3>${esc(a.email)}</h3>
-      <p>${esc(a.remark||'无备注')}</p>
+      <p class="card-remark${a.remark?' has-remark':''}" title="${esc(a.remark||'')}">${esc(a.remark||'无备注')}</p>
       <div class="meta">#${sid} · ${esc(a.last_check_at||'未检测')}${err}</div>
     </div>`;
   }
@@ -514,7 +523,15 @@ document.getElementById('grid').onclick = (e)=>{
     const act = btn.getAttribute('data-act');
     if(act==='check') checkOne(id);
     else if(act==='edit') openEdit(id);
+    else if(act==='remark') editAccountRemark(id);
+    else if(act==='copy') copyText(btn.getAttribute('data-email')||'');
     else if(act==='del') delAcc(id, btn.getAttribute('data-email')||'');
+    return;
+  }
+  const rem = t.closest('.card-remark');
+  if(rem){
+    e.stopPropagation();
+    if(rem.classList.contains('has-remark')) rem.classList.toggle('expanded');
     return;
   }
   const card = t.closest('.card');
@@ -1405,7 +1422,11 @@ async function resumeActiveJob(){
 
 async function viewMail(id, email){
   currentMailId = id;
-  document.getElementById('mailTitle').textContent = email;
+  const acc = pageAccounts.find(a=>+a.id===+id);
+  currentMailEmail = email || (acc ? acc.email : '');
+  currentMailRemark = acc ? (acc.remark || '') : '';
+  document.getElementById('mailTitle').textContent = currentMailEmail || '邮件';
+  renderMailRemark();
   document.getElementById('mailModal').classList.add('show');
   const layout = document.querySelector('#mailModal .mail-layout');
   if(layout) layout.classList.remove('detail-open');
@@ -1443,6 +1464,44 @@ async function loadMails(folder){
   }
 }
 
+function stripMailScripts(html){
+  return String(html||'')
+    .replace(/<script\b[^<]*(?:(?!<\/script>)<[^<]*)*<\/script>/gi,'')
+    .replace(/\son\w+\s*=\s*("[^"]*"|'[^']*'|[^\s>]+)/gi,'')
+    .replace(/javascript:/gi,'');
+}
+
+function mailHtmlHead(){
+  return `<meta name="viewport" content="width=device-width, initial-scale=1">
+  <style>
+    html,body{margin:0;padding:0;}
+    body{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif;font-size:14px;line-height:1.6;color:#1e293b;background:#fff;}
+    img{max-width:100%!important;height:auto!important;}
+    table{max-width:100%!important;}
+    pre{white-space:pre-wrap;word-break:break-word;}
+  </style>`;
+}
+
+function buildMailHtmlDoc(html){
+  const headHtml = mailHtmlHead();
+  const s = String(html||'').trim();
+  if(/<head[^>]*>/i.test(s)) return s.replace(/<head[^>]*>/i, m => m + headHtml);
+  if(/<html[^>]*>/i.test(s)) return s.replace(/<html[^>]*>/i, m => m + '<head>' + headHtml + '</head>');
+  if(/<body[^>]*>/i.test(s)) return '<!DOCTYPE html><html><head>' + headHtml + '</head>' + s + '</html>';
+  if(/<!doctype[^>]*>/i.test(s)) return s.replace(/<!doctype[^>]*>/i, m => m + '<html><head>' + headHtml + '</head><body>');
+  return '<!DOCTYPE html><html><head>' + headHtml + '</head><body>' + s + '</body></html>';
+}
+
+function mailPlainDoc(innerHtml){
+  const style = `<style>
+    html,body{margin:0;padding:0;background:#fff;}
+    body{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif;font-size:14px;line-height:1.7;color:#1e293b;padding:20px 24px;}
+    pre{white-space:pre-wrap;font-family:inherit;font-size:14px;line-height:1.7;margin:0;word-break:break-word;}
+    a{color:#2563eb;word-break:break-all;}
+  </style>`;
+  return '<!DOCTYPE html><html><head><meta name="viewport" content="width=device-width, initial-scale=1">' + style + '</head><body>' + innerHtml + '</body></html>';
+}
+
 function showMsg(el, idx){
   document.querySelectorAll('.mail-item').forEach(i=>i.classList.remove('active'));
   if(el) el.classList.add('active');
@@ -1456,37 +1515,16 @@ function showMsg(el, idx){
   }).join('');
   const rawBody = String(m.body || '');
   const isHtml = /<[a-z][\s\S]*>/i.test(rawBody);
-  const cleanBody = rawBody
-    .replace(/<script\b[^<]*(?:(?!<\/script>)<[^<]*)*<\/script>/gi,'')
-    .replace(/\son\w+\s*=\s*("[^"]*"|'[^']*'|[^\s>]+)/gi,'')
-    .replace(/javascript:/gi,'');
+  const cleanBody = stripMailScripts(rawBody);
   const latestCode = (m.codes&&m.codes[0]) ? m.codes[0] : '';
-
-  const baseCSS = `<style>
-    :root{color-scheme:light}
-    body{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif;font-size:14px;line-height:1.7;color:#1e293b;padding:20px 24px;margin:0;word-break:break-word}
-    img{max-width:100%!important;height:auto!important}
-    a{color:#2563eb;word-break:break-all}
-    table{max-width:100%!important;width:auto!important;border-collapse:collapse}
-    td,th{padding:4px 8px}
-    pre{white-space:pre-wrap;font-family:inherit;background:#f8fafc;padding:12px;border-radius:8px;font-size:13px}
-    blockquote{border-left:3px solid #e2e8f0;margin:12px 0;padding:4px 16px;color:#64748b}
-    @media (prefers-color-scheme:dark){
-      :root{color-scheme:dark}
-      body{color:#e2e8f0;background:#0f172a}
-      a{color:#60a5fa}
-      pre{background:#1e293b}
-      blockquote{border-color:#334155}
-    }
-  </style>`;
 
   let displayBody;
   if(isHtml){
-    displayBody = baseCSS + cleanBody;
+    displayBody = buildMailHtmlDoc(cleanBody);
   } else if(rawBody.trim()){
-    displayBody = baseCSS + '<pre style="white-space:pre-wrap;font-family:inherit;font-size:14px;line-height:1.7;margin:0;word-break:break-word">' + esc(rawBody) + '</pre>';
+    displayBody = mailPlainDoc('<pre>' + esc(rawBody) + '</pre>');
   } else {
-    displayBody = baseCSS + '<div style="display:flex;align-items:center;justify-content:center;height:100%;color:#94a3b8;font-size:14px">此邮件无正文内容</div>';
+    displayBody = mailPlainDoc('<div style="display:flex;align-items:center;justify-content:center;height:80vh;color:#94a3b8;font-size:14px">此邮件无正文内容</div>');
   }
 
   const codesSection = codes ? `<div style="margin-top:8px"><span style="font-size:11px;color:var(--muted)">全部验证码</span><div style="display:flex;flex-wrap:wrap;gap:4px;margin-top:4px">${codes}</div></div>` : '';
@@ -1515,33 +1553,101 @@ function showMsg(el, idx){
   document.getElementById('mailIframe').srcdoc = displayBody;
   window._mailRawBody = rawBody;
   window._mailIsHtml = isHtml;
-  window._mailBaseCSS = baseCSS;
+  window._mailIsRaw = false;
+}
+
+function renderMailBodyView(){
+  const iframe = document.getElementById('mailIframe');
+  if(!iframe) return;
+  const raw = String(window._mailRawBody || '');
+  if(window._mailIsRaw){
+    iframe.srcdoc = mailPlainDoc('<pre>' + esc(raw) + '</pre>');
+  } else if(window._mailIsHtml){
+    iframe.srcdoc = buildMailHtmlDoc(stripMailScripts(raw));
+  } else if(raw.trim()){
+    iframe.srcdoc = mailPlainDoc('<pre>' + esc(raw) + '</pre>');
+  } else {
+    iframe.srcdoc = mailPlainDoc('<div style="display:flex;align-items:center;justify-content:center;height:80vh;color:#94a3b8;font-size:14px">此邮件无正文内容</div>');
+  }
 }
 
 function toggleMailRaw(){
-  const iframe = document.getElementById('mailIframe');
-  if(!iframe) return;
-  if(window._mailIsRaw){
-    if(window._mailIsHtml){
-      iframe.srcdoc = window._mailBaseCSS + String(String(window._mailRawBody||'')
-        .replace(/<script\b[^<]*(?:(?!<\/script>)<[^<]*)*<\/script>/gi,'')
-        .replace(/\son\w+\s*=\s*("[^"]*"|'[^']*'|[^\s>]+)/gi,'')
-        .replace(/javascript:/gi,''));
-    } else {
-      const t = String(window._mailRawBody||'').trim();
-      iframe.srcdoc = window._mailBaseCSS + '<pre style="white-space:pre-wrap;font-family:inherit;font-size:14px;line-height:1.7;margin:0;word-break:break-word">' + esc(t) + '</pre>';
-    }
-  } else {
-    const raw = String(window._mailRawBody||'');
-    iframe.srcdoc = window._mailBaseCSS + '<pre style="white-space:pre-wrap;font-family:inherit;font-size:14px;line-height:1.7;margin:0;word-break:break-word">' + esc(raw) + '</pre>';
-  }
   window._mailIsRaw = !window._mailIsRaw;
+  renderMailBodyView();
+}
+
+function renderMailRemark(){
+  const el = document.getElementById('mailRemark');
+  if(!el) return;
+  const text = String(currentMailRemark || '').trim();
+  el.textContent = text || '无备注';
+  el.classList.toggle('has-remark', !!text);
+  el.classList.remove('expanded');
+  el.title = text || '';
+}
+
+function toggleMailRemark(el){
+  if(!el || !el.classList.contains('has-remark')) return;
+  el.classList.toggle('expanded');
+}
+
+function copyCurrentEmail(){
+  if(!currentMailEmail){ toast('没有可复制的邮箱'); return; }
+  copyText(currentMailEmail);
+}
+
+async function saveAccountRemark(id, remark){
+  const text = String(remark == null ? '' : remark).trim();
+  const r = await (await fetch('api.php?action=remark_batch',{
+    method:'POST',
+    headers:{'X-Requested-With':'XMLHttpRequest','Content-Type':'application/json'},
+    body:JSON.stringify({ids:[+id], mode: text === '' ? 'clear' : 'set', remark:text})
+  })).json();
+  if(!r.ok) throw new Error(r.error || '备注保存失败');
+  return text;
+}
+
+async function editAccountRemark(id){
+  const acc = pageAccounts.find(a=>+a.id===+id);
+  let cur = acc ? (acc.remark || '') : '';
+  if(+currentMailId === +id && currentMailRemark) cur = currentMailRemark;
+  const next = prompt('设置备注（留空则清空备注）：', cur);
+  if(next === null) return;
+  try{
+    const saved = await saveAccountRemark(id, next);
+    if(acc) acc.remark = saved;
+    if(+currentMailId === +id){ currentMailRemark = saved; renderMailRemark(); }
+    toast(saved ? '备注已保存' : '备注已清空');
+    await loadList();
+  }catch(e){ toast(e.message || '备注保存失败'); }
+}
+
+function editCurrentRemark(){
+  if(!currentMailId) return;
+  editAccountRemark(currentMailId);
 }
 
 function copyText(t){
-  navigator.clipboard.writeText(t).then(()=>toast('已复制: '+t)).catch(()=>{
-    const ta=document.createElement('textarea'); ta.value=t; document.body.appendChild(ta); ta.select(); document.execCommand('copy'); ta.remove(); toast('已复制: '+t);
-  });
+  const text = String(t == null ? '' : t);
+  const fallback = ()=>{
+    const ta = document.createElement('textarea');
+    ta.value = text;
+    ta.setAttribute('readonly','');
+    ta.style.position = 'fixed';
+    ta.style.top = '-9999px';
+    document.body.appendChild(ta);
+    ta.select();
+    ta.setSelectionRange(0, ta.value.length);
+    let ok = false;
+    try { ok = document.execCommand('copy'); } catch(e) {}
+    ta.remove();
+    toast(ok ? ('已复制: ' + text) : '复制失败，请手动复制');
+  };
+  if(navigator.clipboard && window.isSecureContext){
+    navigator.clipboard.writeText(text).then(()=>toast('已复制: ' + text)).catch(fallback);
+  } else {
+    fallback();
+  }
 }
 
 try { applyDensity(localStorage.getItem('omh-density') || 'cards'); } catch(e) { applyDensity('cards'); }

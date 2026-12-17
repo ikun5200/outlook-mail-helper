@@ -26,7 +26,7 @@ if (PHP_SAPI !== 'cli') {
     header('Referrer-Policy: same-origin');
 }
 
-const APP_VERSION = '6.0.1';
+const APP_VERSION = '6.1.0';
 const APP_REPO_URL = 'https://github.com/ikun5200/outlook-mail-helper';
 
 require_once __DIR__ . '/settings_schema.php';

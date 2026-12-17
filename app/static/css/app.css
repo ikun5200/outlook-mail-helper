@@ -224,8 +224,9 @@
   cursor: pointer;
   flex: 0 0 auto;
 }
-.card-actions { display: flex; gap: 4px; flex: 0 0 auto; }
+.card-actions { display: flex; gap: 4px; flex: 0 0 auto; align-items: center; }
 .card-actions .icon-btn { width: 28px; height: 28px; font-size: 13px; }
+.card-actions .text-btn { width: auto; padding: 0 7px; font-size: 11px; font-family: var(--font); white-space: nowrap; }
 .card h3 { font-size: 13.5px; line-height: 20px; font-weight: 600; margin: 0 0 3px; word-break: break-all; }
 .card p {
   margin: 0;
@@ -236,6 +237,8 @@
   overflow: hidden;
   text-overflow: ellipsis;
 }
+.card p.has-remark { cursor: pointer; }
+.card p.expanded { white-space: normal; overflow: visible; text-overflow: clip; word-break: break-word; line-height: 1.5; }
 .card .meta {
   margin-top: 8px;
   font-size: 11px;
@@ -411,6 +414,10 @@
 .mail-meta-row { display: flex; flex-wrap: wrap; gap: 8px 14px; align-items: center; margin-bottom: 6px; }
 .mail-meta-row > div { display: flex; align-items: center; gap: 4px; font-size: 11.5px; color: var(--muted); word-break: break-word; }
 .mail-header { flex: 0 0 auto; max-height: 42%; overflow-y: auto; overscroll-behavior: contain; padding: 14px 18px; border-bottom: 1px solid var(--line); background: var(--surface); }
+#mailTitle { word-break: break-all; }
+.mail-remark { margin-top: 5px; font-size: 12px; line-height: 1.5; color: var(--muted); max-width: 420px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.mail-remark.has-remark { cursor: pointer; color: var(--text-2); }
+.mail-remark.expanded { white-space: normal; overflow: visible; text-overflow: clip; word-break: break-word; }
 .mail-header .mail-subject { font-weight: 600; font-size: 15px; line-height: 1.4; margin-bottom: 6px; word-break: break-word; }
 .mail-links { margin-top: 8px; }
 .mail-link-row { margin: 4px 0; display: flex; flex-wrap: wrap; align-items: center; gap: 4px; }
@@ -468,6 +475,8 @@
   .grid.list-mode .card p, .grid.list-mode .card .meta { max-width: none; margin-top: 4px; }
   .card { padding: 11px 12px; }
   .card-actions .icon-btn { width: 34px; height: 34px; }
+  .card-actions .text-btn { width: auto; padding: 0 8px; font-size: 12px; }
+  .mail-remark { max-width: 100%; }
   .bulkbar {
     position: fixed;
     left: 10px;
