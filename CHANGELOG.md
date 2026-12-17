@@ -1,5 +1,13 @@
 # 更新日志
 
+## v4.0.0
+- 新增安全中心页面（`security.php`）：API 总开关、多 API Key 管理（创建/编辑/启停/轮换/删除）、审计日志查询
+- 新增数据库表：`api_keys`、`audit_logs`、`login_attempts`
+- 外部 API 认证升级：多 Key + 作用域（read/code/write/jobs/settings/export/automation/admin）+ 独立 IP 白名单/限流/有效期/轮换；旧 `settings.api_key` 自动迁移
+- 外部 API 请求跳过 PHP Session；限流改为按 Key+IP 的文件锁原子计数；写请求与导出写入审计日志
+- 管理后台写操作启用 CSRF 校验；退出登录改为 POST
+- 登录失败 5 次锁定 10 分钟；登录/改密写入审计日志；安全响应头补充 Referrer-Policy
+
 ## v3.0.0
 - 新增邮件自动化中心页面（`automation.php`）：监听状态、规则管理、Webhook 管理、事件流、投递日志与重试
 - 新增数据库表：`mail_automation_rules`、`mail_events`、`webhook_endpoints`、`webhook_deliveries`、`watch_sessions`

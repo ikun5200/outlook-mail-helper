@@ -10,12 +10,23 @@ check_auth();
 <meta name="theme-color" media="(prefers-color-scheme: light)" content="#FFFFFF">
 <meta name="theme-color" media="(prefers-color-scheme: dark)" content="#0F1218">
 <meta name="color-scheme" content="light dark">
+<meta name="csrf-token" content="<?= htmlspecialchars($_SESSION['csrf'] ?? '', ENT_QUOTES, 'UTF-8') ?>">
 <title>邮件自动化 - Outlook 邮箱助手</title>
 <link rel="icon" href="static/image/favicon/favicon.svg">
 <link rel="stylesheet" href="static/css/base.css?v=<?= htmlspecialchars(APP_VERSION, ENT_QUOTES, 'UTF-8') ?>">
 <link rel="stylesheet" href="static/css/page.css?v=<?= htmlspecialchars(APP_VERSION, ENT_QUOTES, 'UTF-8') ?>">
 <script>
 (function(){try{var t=localStorage.getItem('omh-theme');if(t!=='light'&&t!=='dark')t=window.matchMedia&&window.matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light';document.documentElement.dataset.theme=t;}catch(e){}})();
+(function(){
+  const csrf = (document.querySelector('meta[name="csrf-token"]') || {}).content || '';
+  const orig = window.fetch.bind(window);
+  window.fetch = function(input, init){
+    init = init || {};
+    const url = typeof input === 'string' ? input : (input && input.url) || '';
+    if(url.startsWith('api.php')) init.headers = Object.assign({}, init.headers || {}, {'X-CSRF-Token': csrf});
+    return orig(input, init);
+  };
+})();
 </script>
 </head>
 <body class="subpage">

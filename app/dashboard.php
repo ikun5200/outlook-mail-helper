@@ -7,6 +7,7 @@
 <meta name="theme-color" media="(prefers-color-scheme: light)" content="#FFFFFF">
 <meta name="theme-color" media="(prefers-color-scheme: dark)" content="#0F1218">
 <meta name="color-scheme" content="light dark">
+<meta name="csrf-token" content="<?= htmlspecialchars($_SESSION['csrf'] ?? '', ENT_QUOTES, 'UTF-8') ?>">
 <title>Outlook 邮箱助手</title>
 <link rel="icon" href="static/image/favicon/favicon.svg">
 <link rel="stylesheet" href="static/css/base.css?v=<?= htmlspecialchars(APP_VERSION, ENT_QUOTES, 'UTF-8') ?>">
@@ -45,9 +46,10 @@
         <a class="btn" href="api.php?action=export" id="btnExportJson">导出 JSON</a>
         <a class="btn" href="get_token.php">拿 Token</a>
         <a class="btn" href="automation.php">自动化</a>
+        <a class="btn" href="security.php">安全中心</a>
         <hr>
         <a class="btn" href="<?= htmlspecialchars(APP_REPO_URL, ENT_QUOTES, 'UTF-8') ?>" target="_blank" rel="noopener">GitHub 仓库</a>
-        <button class="btn danger" onclick="location.href='api.php?action=logout'">退出登录</button>
+        <button class="btn danger" onclick="doLogout()">退出登录</button>
       </div>
     </div>
     <button class="btn icon-only" id="btnTheme" onclick="toggleTheme()" title="切换深浅色主题" aria-label="切换主题">◐</button>
@@ -196,6 +198,25 @@
 </nav>
 
 <script>
+// CSRF 自动附加：所有发往 api.php 的同源请求都带上 X-CSRF-Token
+const OMH_CSRF = (document.querySelector('meta[name="csrf-token"]') || {}).content || '';
+(function(){
+  const origFetch = window.fetch.bind(window);
+  window.fetch = function(input, init){
+    init = init || {};
+    const url = typeof input === 'string' ? input : (input && input.url) || '';
+    if(url.startsWith('api.php')){
+      init.headers = Object.assign({}, init.headers || {}, {'X-CSRF-Token': OMH_CSRF});
+    }
+    return origFetch(input, init);
+  };
+})();
+async function doLogout(){
+  try{
+    await fetch('api.php?action=logout',{method:'POST',headers:{'X-Requested-With':'XMLHttpRequest'}});
+  }catch(e){}
+  location.href = 'index.php';
+}
 let pageAccounts = [];       // 当前页轻量数据
 let filter = 'all';
 let groupFilter = 'all';     // all|hotmail|outlook|other

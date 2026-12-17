@@ -6,21 +6,30 @@
 
 ## 认证方式
 
-**API Key** — 在管理后台「系统设置 > 外部 API」中配置。
-
-### 请求头方式（推荐）
+**多 API Key（v4.0.0 起）** — 在管理后台 `安全中心`（`security.php`）创建与管理。
 
 ```http
-X-API-Key: your_api_key_here
+X-API-Key: omh_xxxxxxxxxxxxxxxxxxxxxxxx
 ```
 
-### Query 参数方式
+> 旧版 `settings.api_key` 会首次启动时自动迁移为全权限 Key。`api_enabled` 仍是全局总开关；`api_key` Query 参数仅作兼容保留，建议只用请求头。
 
-```http
-GET /api/v1/ping?api_key=your_api_key_here
-```
+### 作用域（Scopes）
 
-> 必须先在设置中「启用外部 API」并设置「API 密钥」。
+创建 Key 时勾选最小必要权限（`admin` 拥有全部权限）：
+
+| 作用域 | 可访问接口 |
+|--------|------------|
+| read | `/ping`、`/stats`、`/accounts` 查询、`/events` 读取 |
+| code | `/code`、`/mails`、`/accounts/{id}/mails`、`/accounts/{id}/code` |
+| write | 账号增删改/导入/备注/验活/刷新令牌 |
+| jobs | `/jobs`、`/scheduler/*` |
+| settings | `/settings`、`/groups/reclassify` |
+| export | `/export` |
+| automation | `/rules*`、`/webhooks*`、`/webhook-deliveries*`、`/watch*` |
+| admin | 全部权限 |
+
+每个 Key 支持独立 IP 白名单、独立速率限制、有效期、启用停用与轮换；密钥明文只在创建/轮换时显示一次，数据库仅保存 SHA-256 哈希与前缀。缺少权限返回 code `403`。
 
 ---
 
@@ -45,6 +54,7 @@ GET /api/v1/ping?api_key=your_api_key_here
 | 0    | 成功 |
 | 400  | 参数错误 |
 | 401  | 认证失败 |
+| 403  | API Key 缺少作用域权限 / CSRF 校验失败 |
 | 404  | 接口/资源不存在 |
 | 409  | 冲突（已有任务运行 / 调度器忙） |
 | 429  | 频率限制 |
@@ -693,6 +703,16 @@ print(r.json())
 ```
 
 ---
+
+### 13. 安全中心与审计（管理后台）
+
+后台 `security.php` 可管理 API Key、查看审计日志；相关内部接口（需登录 + CSRF）包括：`security_api_keys_list`、`security_api_key_create`、`security_api_key_update`、`security_api_key_delete`、`security_api_key_rotate`、`security_audit_logs`、`security_toggle_api`。
+
+v4.0.0 安全增强：
+- 管理后台写操作与登录/改密/拿 Token 表单启用 CSRF 校验（前端 fetch 自动携带 `X-CSRF-Token`）
+- 登录失败 5 次锁定 10 分钟（按 IP+用户名）
+- 外部 API 请求不创建 PHP Session；速率限制按 Key+IP 维度文件锁计数
+- 审计日志记录管理员写操作、外部 API 写请求与导出、登录成功/失败/受限
 
 ## 后台设置说明
 

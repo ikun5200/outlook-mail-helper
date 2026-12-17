@@ -13,8 +13,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     $old = (string)($_POST['old_pass'] ?? '');
     $new = (string)($_POST['new_pass'] ?? '');
     $new2 = (string)($_POST['new_pass2'] ?? '');
+    $csrfOk = hash_equals((string)($_SESSION['csrf'] ?? ''), (string)($_POST['csrf'] ?? ''));
 
-    if (strlen($new) < 6) {
+    if (!$csrfOk) {
+        $error = '页面已过期，请刷新后重试';
+    } elseif (strlen($new) < 6) {
         $error = '新密码至少 6 位';
     } elseif ($new !== $new2) {
         $error = '两次新密码不一致';
@@ -28,6 +31,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $hash = password_hash($new, PASSWORD_DEFAULT);
             $db->prepare("UPDATE admin SET password=?, must_change_password=0 WHERE id=1")->execute([$hash]);
             $_SESSION['must_change_password'] = false;
+            security_audit($db, 'admin', '1', (string)($_SESSION['admin_user'] ?? 'admin'), 'password_changed', 'auth', '', '修改默认密码');
             $ok = true;
             header('Refresh: 1; url=dashboard.php');
         }
@@ -68,6 +72,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         <?php if ($ok): ?><div class="auth-ok" role="status">修改成功，正在进入控制台…</div><?php endif; ?>
         <?php if (!$ok): ?>
         <form method="POST">
+            <input type="hidden" name="csrf" value="<?= htmlspecialchars($_SESSION['csrf'] ?? '', ENT_QUOTES, 'UTF-8') ?>">
             <label for="oldPass">原密码（默认 admin123）</label>
             <div class="pw-wrap">
                 <input id="oldPass" type="password" name="old_pass" required autocomplete="current-password">

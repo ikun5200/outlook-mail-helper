@@ -3,7 +3,12 @@
  * Outlook 邮箱助手 - 配置与数据库
  * 基于 CN-Root/OutlookPanel (MIT) 二改
  */
-if (PHP_SAPI !== 'cli' && session_status() !== PHP_SESSION_ACTIVE) {
+$__omh_is_api_request = false;
+if (PHP_SAPI !== 'cli' && isset($_SERVER['REQUEST_URI'])) {
+    $__omh_req_path = parse_url($_SERVER['REQUEST_URI'], PHP_URL_PATH) ?? '';
+    $__omh_is_api_request = str_starts_with($__omh_req_path, '/api/v1');
+}
+if (PHP_SAPI !== 'cli' && !$__omh_is_api_request && session_status() !== PHP_SESSION_ACTIVE) {
     session_set_cookie_params([
         'lifetime' => 0,
         'path' => '/',
@@ -11,15 +16,17 @@ if (PHP_SAPI !== 'cli' && session_status() !== PHP_SESSION_ACTIVE) {
         'samesite' => 'Strict',
     ]);
     session_start();
+    if (empty($_SESSION['csrf'])) $_SESSION['csrf'] = bin2hex(random_bytes(16));
 }
 date_default_timezone_set('Asia/Shanghai');
 
 if (PHP_SAPI !== 'cli') {
     header('X-Frame-Options: SAMEORIGIN');
     header('X-Content-Type-Options: nosniff');
+    header('Referrer-Policy: same-origin');
 }
 
-const APP_VERSION = '3.0.0';
+const APP_VERSION = '4.0.0';
 const APP_REPO_URL = 'https://github.com/ikun5200/outlook-mail-helper';
 
 require_once __DIR__ . '/settings_schema.php';
@@ -28,6 +35,7 @@ require_once __DIR__ . '/check_engine.php';
 require_once __DIR__ . '/job_store.php';
 require_once __DIR__ . '/scheduler_lib.php';
 require_once __DIR__ . '/mail_automation.php';
+require_once __DIR__ . '/security_lib.php';
 
 $db_dir  = __DIR__ . DIRECTORY_SEPARATOR . 'data';
 $db_file = $db_dir . DIRECTORY_SEPARATOR . 'mail.db';
@@ -170,6 +178,45 @@ try {
         expires_at TEXT NOT NULL
     )");
     $db->exec("CREATE INDEX IF NOT EXISTS idx_watch_sessions_status ON watch_sessions(status, expires_at)");
+
+    // —— 安全治理（v4.0.0）：API Keys / 审计日志 / 登录限流 ——
+    $db->exec("CREATE TABLE IF NOT EXISTS api_keys (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        name TEXT NOT NULL,
+        key_prefix TEXT NOT NULL,
+        key_hash TEXT NOT NULL UNIQUE,
+        scopes TEXT NOT NULL DEFAULT 'read',
+        ip_whitelist TEXT DEFAULT '',
+        rate_limit INTEGER NOT NULL DEFAULT 0,
+        enabled INTEGER NOT NULL DEFAULT 1,
+        expires_at TEXT,
+        last_used_at TEXT,
+        last_used_ip TEXT,
+        created_at DATETIME DEFAULT CURRENT_TIMESTAMP
+    )");
+    $db->exec("CREATE INDEX IF NOT EXISTS idx_api_keys_prefix ON api_keys(key_prefix)");
+    $db->exec("CREATE TABLE IF NOT EXISTS audit_logs (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        actor_type TEXT NOT NULL DEFAULT 'admin',
+        actor_id TEXT DEFAULT '',
+        actor_name TEXT DEFAULT '',
+        action TEXT NOT NULL,
+        target_type TEXT DEFAULT '',
+        target_id TEXT DEFAULT '',
+        summary TEXT DEFAULT '',
+        ip TEXT DEFAULT '',
+        user_agent TEXT DEFAULT '',
+        created_at DATETIME DEFAULT CURRENT_TIMESTAMP
+    )");
+    $db->exec("CREATE INDEX IF NOT EXISTS idx_audit_logs_created ON audit_logs(created_at)");
+    $db->exec("CREATE TABLE IF NOT EXISTS login_attempts (
+        ip TEXT NOT NULL,
+        username TEXT NOT NULL,
+        attempts INTEGER NOT NULL DEFAULT 0,
+        blocked_until TEXT,
+        last_attempt_at TEXT,
+        PRIMARY KEY (ip, username)
+    )");
     $needGroupBackfill = false;
     if (!in_array('mail_group', $colNames, true)) {
         $db->exec("ALTER TABLE accounts ADD COLUMN mail_group TEXT NOT NULL DEFAULT 'other'");
@@ -208,6 +255,9 @@ try {
     }
 
     settings_ensure_defaults($db);
+
+    // 旧版单 API Key 迁移为多 Key 表（仅首次）
+    security_migrate_legacy_key($db);
 
 } catch (PDOException $e) {
     http_response_code(500);

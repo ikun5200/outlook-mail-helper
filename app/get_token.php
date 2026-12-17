@@ -22,8 +22,18 @@ if (isset($_GET['reset'])) {
 $step = $_POST['step'] ?? 'start';
 $error = '';
 $result_line = '';
+$csrfOk = ($_SERVER['REQUEST_METHOD'] !== 'POST') || hash_equals((string)($_SESSION['csrf'] ?? ''), (string)($_POST['csrf'] ?? ''));
 
-if ($step === 'start' || !isset($_SESSION['device_code'])) {
+if (!$csrfOk) {
+    $error = '页面已过期，请返回重试';
+    $step = isset($_SESSION['device_code']) ? 'wait' : 'start';
+    if ($step === 'wait') {
+        $user_code = '（请重新开始获取设备码）';
+        $verify_uri = 'https://microsoft.com/devicelogin';
+    }
+}
+
+if ($csrfOk && ($step === 'start' || !isset($_SESSION['device_code']))) {
     $ch = curl_init(oauth_url('device'));
     curl_setopt_array($ch, [
         CURLOPT_RETURNTRANSFER => true,
@@ -49,7 +59,7 @@ if ($step === 'start' || !isset($_SESSION['device_code'])) {
     }
 }
 
-if ($step === 'finish' && isset($_SESSION['device_code'])) {
+if ($csrfOk && $step === 'finish' && isset($_SESSION['device_code'])) {
     $client_id = $_SESSION['device_client_id'] ?? $client_id;
     $ch = curl_init(oauth_url('token'));
     curl_setopt_array($ch, [
@@ -139,6 +149,7 @@ if ($step === 'finish' && isset($_SESSION['device_code'])) {
         <p><b>第二步</b>：打开微软授权页，登录目标邮箱并输入验证码</p>
         <p><a class="btn btn-main" href="<?= htmlspecialchars($verify_uri ?? 'https://microsoft.com/devicelogin', ENT_QUOTES, 'UTF-8') ?>" target="_blank" rel="noopener">打开微软授权页</a></p>
         <form method="POST" style="margin-top:18px;border-top:1px solid var(--line);padding-top:16px">
+          <input type="hidden" name="csrf" value="<?= htmlspecialchars($_SESSION['csrf'] ?? '', ENT_QUOTES, 'UTF-8') ?>">
           <input type="hidden" name="step" value="finish">
           <label for="tkEmail">邮箱（仅用于拼装导出格式）</label>
           <input id="tkEmail" name="email" type="email" placeholder="xxx@outlook.com" required autocapitalize="none" autocorrect="off">
@@ -149,6 +160,7 @@ if ($step === 'finish' && isset($_SESSION['device_code'])) {
         <p style="margin-top:14px"><a href="get_token.php?reset=1">重置重来</a></p>
       <?php else: ?>
         <form method="POST">
+          <input type="hidden" name="csrf" value="<?= htmlspecialchars($_SESSION['csrf'] ?? '', ENT_QUOTES, 'UTF-8') ?>">
           <input type="hidden" name="step" value="start">
           <label for="tkCid">Client ID（默认 Thunderbird 公共 ID，可换成你自己的）</label>
           <input id="tkCid" name="client_id" value="<?= htmlspecialchars($client_id, ENT_QUOTES, 'UTF-8') ?>" autocapitalize="none" autocorrect="off">

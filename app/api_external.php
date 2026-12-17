@@ -20,8 +20,9 @@ api_handle_request($method, $uri);
 // ==================== 请求分发 ====================
 function api_handle_request(string $method, string $uri): void {
     global $db;
+    $method = strtoupper($method);
 
-    // 鉴权（统一由现有 api_enabled + API Key + IP 白名单控制）
+    // 鉴权（api_enabled 总开关 + 多 API Key + IP 白名单）
     if (!api_verify_auth()) {
         api_response(401, '未授权访问，请检查 API Key');
     }
@@ -31,19 +32,30 @@ function api_handle_request(string $method, string $uri): void {
         api_response(429, '请求过于频繁，请稍后重试');
     }
 
-    // 路由匹配
+    // 路由路径
     $prefix = '/api/v1';
     if (!str_starts_with($uri, $prefix)) {
         api_response(404, '接口不存在');
     }
-    $path = substr($uri, strlen($prefix));
-    $path = rtrim($path, '/') ?: '/';
+    $path = rtrim(substr($uri, strlen($prefix)), '/') ?: '/';
+
+    // 作用域校验
+    $authKey = $GLOBALS['api_auth_key'] ?? null;
+    $requiredScope = security_required_scope($method, $path);
+    if ($requiredScope !== null && (!is_array($authKey) || !security_key_has_scope($authKey, $requiredScope))) {
+        api_response(403, 'API Key 缺少权限: ' . $requiredScope);
+    }
+
+    // 审计日志（写操作与导出）
+    if ($method !== 'GET' || str_starts_with($path, '/export')) {
+        $summary = $method === 'GET' ? security_sanitize_data($_GET ?? []) : security_sanitize_data(api_raw_body());
+        security_audit($db, 'api_key', (string)($authKey['id'] ?? ''), (string)($authKey['name'] ?? ''), $method . ' ' . $path, 'api', $path, $summary);
+    }
 
     // 构建路由
     $routes = api_build_routes();
     $params = [];
     $handler = null;
-    $method = strtoupper($method);
 
     foreach ($routes as $definition => $h) {
         if (api_match_route($definition, $method, $path, $params)) {
@@ -144,25 +156,24 @@ function api_match_route(string $definition, string $method, string $actualPath,
 
 // ==================== 鉴权 ====================
 function api_verify_auth(): bool {
+    global $db;
     if (!setting_bool('api_enabled')) {
         return false;
     }
 
-    $apiKey = setting_get_fresh('api_key', '');
-    if ($apiKey === '') {
-        return false;
-    }
-
     $provided = $_SERVER['HTTP_X_API_KEY'] ?? ($_GET['api_key'] ?? '');
-    if ($provided === '') {
-        return false;
-    }
+    if ($provided === '') return false;
 
-    if (!hash_equals($apiKey, (string)$provided)) {
-        return false;
-    }
+    $row = security_find_api_key($db, (string)$provided);
+    if (!$row) return false;
 
-    return api_check_ip();
+    $clientIp = $_SERVER['REMOTE_ADDR'] ?? '127.0.0.1';
+    $whitelist = trim((string)($row['ip_whitelist'] ?? ''));
+    if ($whitelist === '') $whitelist = trim((string)setting_get_fresh('api_allowed_ips', ''));
+    if ($whitelist !== '' && !security_ip_allowed($clientIp, $whitelist)) return false;
+
+    $GLOBALS['api_auth_key'] = $row;
+    return true;
 }
 
 function api_check_ip(): bool {
@@ -217,38 +228,48 @@ function api_ip_in_cidr(string $ip, string $cidr): bool {
 
 // ==================== 速率限制 ====================
 function api_rate_check(): bool {
-    $limit = setting_int('api_rate_limit', 60);
+    $key = $GLOBALS['api_auth_key'] ?? null;
+    $limit = ($key && (int)($key['rate_limit'] ?? 0) > 0)
+        ? (int)$key['rate_limit']
+        : setting_int('api_rate_limit', 60);
     $clientIp = $_SERVER['REMOTE_ADDR'] ?? '127.0.0.1';
-    $key = 'ratelimit_' . md5($clientIp);
+    $identity = $key ? ('key:' . (int)$key['id'] . '|' . $clientIp) : $clientIp;
 
     $dir = __DIR__ . DIRECTORY_SEPARATOR . 'data' . DIRECTORY_SEPARATOR . 'ratelimit';
     if (!is_dir($dir)) @mkdir($dir, 0777, true);
 
-    $file = $dir . DIRECTORY_SEPARATOR . $key . '.json';
+    $file = $dir . DIRECTORY_SEPARATOR . 'ratelimit_' . md5($identity) . '.json';
     $now = time();
     $window = 60;
 
-    if (is_file($file)) {
-        $data = json_decode((string)@file_get_contents($file), true);
-        if (is_array($data) && ($data['reset'] ?? 0) > $now) {
-            if (($data['count'] ?? 0) >= $limit) return false;
-            $data['count']++;
-        } else {
-            $data = ['count' => 1, 'reset' => $now + $window];
-        }
-    } else {
-        $data = ['count' => 1, 'reset' => $now + $window];
+    $fp = @fopen($file, 'c+');
+    if (!$fp) return true;
+    if (!@flock($fp, LOCK_EX)) {
+        fclose($fp);
+        return true;
     }
-
-    @file_put_contents($file, json_encode($data), LOCK_EX);
-    return true;
+    $raw = stream_get_contents($fp);
+    $data = $raw !== '' ? json_decode($raw, true) : null;
+    if (!is_array($data) || ($data['reset'] ?? 0) <= $now) {
+        $data = ['count' => 0, 'reset' => $now + $window];
+    }
+    $allowed = ($data['count'] ?? 0) < $limit;
+    if ($allowed) $data['count'] = (int)($data['count'] ?? 0) + 1;
+    rewind($fp);
+    ftruncate($fp, 0);
+    fwrite($fp, json_encode($data));
+    fflush($fp);
+    flock($fp, LOCK_UN);
+    fclose($fp);
+    return $allowed;
 }
 
 // ==================== 响应 ====================
 function api_response(int $code, string $message, $data = null, int $httpStatus = 200): void {
+    // 显式传入 HTTP 状态时使用；业务错误保持 JSON code 约定
     http_response_code($httpStatus);
     header('Content-Type: application/json; charset=utf-8');
-    header('X-API-Version: 1.0');
+    header('X-API-Version: 1.1');
 
     $result = [
         'code' => $code,

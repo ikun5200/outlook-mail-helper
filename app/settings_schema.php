@@ -144,11 +144,7 @@ function settings_schema(): array {
         // —— 外部 API ——
         'api_enabled' => [
             'group' => 'api', 'label' => '启用外部 API', 'type' => 'bool', 'default' => '0',
-            'hint' => '开启后可通过 API Key 调用账号查询/验活/取码接口',
-        ],
-        'api_key' => [
-            'group' => 'api', 'label' => 'API 密钥', 'type' => 'password', 'default' => '',
-            'hint' => '调用外部 API 时需在 Header 中传入: X-API-Key: your_key',
+            'hint' => '开启后可使用「安全中心」创建的 API Key 调用接口；关闭后所有外部 API 返回 401',
         ],
         'api_allowed_ips' => [
             'group' => 'api', 'label' => 'IP 白名单', 'type' => 'string', 'default' => '',

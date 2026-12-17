@@ -8,6 +8,39 @@ global $db;
 
 $action = $_GET['action'] ?? ($_POST['action'] ?? '');
 
+// ---------- CSRF 校验与审计日志（v4.0.0） ----------
+$__http_method = strtoupper($_SERVER['REQUEST_METHOD'] ?? 'GET');
+$__mutating_actions = [
+    'add', 'import_text', 'update_account', 'delete', 'delete_batch', 'remark_batch',
+    'check_one', 'job_start_check', 'job_cancel', 'save_settings', 'change_password',
+    'logout', 'tg_backup', 'reclassify_groups', 'scheduler_run',
+    'automation_rule_save', 'automation_rule_delete', 'automation_webhook_save',
+    'automation_webhook_delete', 'automation_webhook_test', 'automation_retry_delivery',
+    'security_api_key_create', 'security_api_key_update', 'security_api_key_delete',
+    'security_api_key_rotate', 'security_toggle_api',
+];
+if ($__http_method !== 'GET' || in_array($action, $__mutating_actions, true)) {
+    $__csrf = (string)($_SERVER['HTTP_X_CSRF_TOKEN'] ?? '');
+    $__raw = (string)file_get_contents('php://input');
+    if ($__csrf === '' && $__raw !== '') {
+        $__j = json_decode($__raw, true);
+        if (is_array($__j) && !empty($__j['csrf'])) $__csrf = (string)$__j['csrf'];
+    }
+    if ($__csrf === '' && !empty($_POST['csrf'])) $__csrf = (string)$_POST['csrf'];
+    $__sess_csrf = (string)($_SESSION['csrf'] ?? '');
+    if ($__sess_csrf === '' || $__csrf === '' || !hash_equals($__sess_csrf, $__csrf)) {
+        json_out(['ok' => false, 'error' => 'CSRF 校验失败，请刷新页面重试'], 403);
+    }
+    $__audit_input = $_POST;
+    if ($__raw !== '') {
+        $__j = json_decode($__raw, true);
+        if (is_array($__j)) $__audit_input = array_merge($__audit_input, $__j);
+    }
+    $__target_id = (string)($__audit_input['id'] ?? ($_GET['id'] ?? ''));
+    $__actor = (string)($_SESSION['admin_user'] ?? 'admin');
+    security_audit($db, 'admin', '1', $__actor, 'ui:' . ($action ?: 'unknown'), 'ui', $__target_id, security_sanitize_data($__audit_input));
+}
+
 // ---------- 列表（轻量，不含 token/密码，1 万账号也不炸前端） ----------
 if ($action === 'list') {
     $q = trim((string)($_GET['q'] ?? ''));
@@ -708,11 +741,14 @@ if ($action === 'change_password') {
 }
 
 if ($action === 'logout') {
+    $__actor = (string)($_SESSION['admin_user'] ?? 'admin');
+    security_audit($db, 'admin', '1', $__actor, 'ui:logout', 'ui', '', '退出登录');
     $_SESSION = [];
     if (isset($_COOKIE[session_name()])) {
         setcookie(session_name(), '', time() - 42000, '/');
     }
     session_destroy();
+    if (is_ajax()) json_out(['ok' => true]);
     header('Location: index.php');
     exit;
 }
@@ -931,6 +967,89 @@ if ($action === 'automation_retry_delivery') {
 if ($action === 'automation_watches_list') {
     $rows = $db->query("SELECT * FROM watch_sessions ORDER BY id DESC LIMIT 30")->fetchAll();
     json_out(['ok' => true, 'watches' => array_map('automation_watch_public', $rows)]);
+}
+
+// ---------- 安全中心（v4.0.0） ----------
+if ($action === 'security_api_keys_list') {
+    json_out([
+        'ok' => true,
+        'api_enabled' => setting_bool('api_enabled'),
+        'keys' => security_list_api_keys($db),
+        'scopes' => security_scopes(),
+    ]);
+}
+
+if ($action === 'security_api_key_create') {
+    $input = $_POST;
+    $raw = file_get_contents('php://input');
+    if ($raw) {
+        $j = json_decode($raw, true);
+        if (is_array($j)) $input = array_merge($input, $j);
+    }
+    $res = security_create_api_key($db, $input);
+    if (empty($res['ok'])) json_out(['ok' => false, 'error' => $res['error'] ?? '创建失败'], 400);
+    json_out(['ok' => true, 'key' => $res['key']]);
+}
+
+if ($action === 'security_api_key_update') {
+    $input = $_POST;
+    $raw = file_get_contents('php://input');
+    if ($raw) {
+        $j = json_decode($raw, true);
+        if (is_array($j)) $input = array_merge($input, $j);
+    }
+    $id = (int)($input['id'] ?? 0);
+    $res = security_update_api_key($db, $id, $input);
+    if (empty($res['ok'])) json_out(['ok' => false, 'error' => $res['error'] ?? '更新失败'], 400);
+    json_out(['ok' => true, 'key' => $res['key']]);
+}
+
+if ($action === 'security_api_key_delete') {
+    $input = $_POST;
+    $raw = file_get_contents('php://input');
+    if ($raw) {
+        $j = json_decode($raw, true);
+        if (is_array($j)) $input = array_merge($input, $j);
+    }
+    $res = security_delete_api_key($db, (int)($input['id'] ?? 0));
+    json_out(['ok' => true, 'deleted' => $res['deleted'] ?? 0]);
+}
+
+if ($action === 'security_api_key_rotate') {
+    $input = $_POST;
+    $raw = file_get_contents('php://input');
+    if ($raw) {
+        $j = json_decode($raw, true);
+        if (is_array($j)) $input = array_merge($input, $j);
+    }
+    $res = security_rotate_api_key($db, (int)($input['id'] ?? 0));
+    if (empty($res['ok'])) json_out(['ok' => false, 'error' => $res['error'] ?? '轮换失败'], 400);
+    json_out(['ok' => true, 'key' => $res['key']]);
+}
+
+if ($action === 'security_audit_logs') {
+    $logs = security_list_audit_logs($db, [
+        'limit' => (int)($_GET['limit'] ?? 100),
+        'actor_type' => trim((string)($_GET['actor_type'] ?? '')),
+        'action' => trim((string)($_GET['action_filter'] ?? '')),
+        'search' => trim((string)($_GET['search'] ?? '')),
+    ]);
+    json_out(['ok' => true, 'logs' => $logs]);
+}
+
+if ($action === 'security_toggle_api') {
+    $input = $_POST;
+    $raw = file_get_contents('php://input');
+    if ($raw) {
+        $j = json_decode($raw, true);
+        if (is_array($j)) $input = array_merge($input, $j);
+    }
+    $newVal = setting_bool('api_enabled') ? '0' : '1';
+    if (array_key_exists('enabled', $input)) {
+        $newVal = ((int)$input['enabled']) ? '1' : '0';
+    }
+    settings_save($db, ['api_enabled' => $newVal]);
+    json_out(['ok' => true, 'api_enabled' => $newVal === '1']);
 }
 
 // ---------- 运维：按当前规则重算 mail_group ----------
